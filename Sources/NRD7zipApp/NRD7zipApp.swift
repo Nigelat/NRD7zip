@@ -22,6 +22,18 @@ struct NRD7zipApp: App {
                     AboutWindowController.shared.show()
                 }
             }
+            CommandMenu("Tools") {
+                Button("Calculate Checksums (CRC SHA)…") { ToolWindows.chooseAndShowChecksums() }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+                Button("Benchmark") { ToolWindows.showBenchmark() }
+                Divider()
+                Button("Split File…") { ArchiveModel.shared.splitFile() }
+                Button("Combine Files…") { ArchiveModel.shared.combineFiles() }
+            }
+        }
+
+        Settings {
+            SettingsView()
         }
     }
 }
@@ -56,6 +68,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Archives opened from Finder: Open With > NRD7zip, a double-click when
+    /// NRD7zip is the default app, or a drop on the Dock icon.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let archives = ExtractPlanner.archives(from: urls.map(\.standardizedFileURL), isFolder: FinderServiceProvider.isFolder)
+        AppInfo.log("Open \(urls.count) item(s) from Finder")
+        guard let first = archives.first else { return }
+        Task { @MainActor in
+            ArchiveModel.shared.openArchive(at: first)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -74,27 +97,5 @@ enum AppActivation {
     static func bringToFront() {
         activate()
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
-    }
-}
-
-/// Handles Finder's right-click > Services > "Add to Archive with NRD7zip…".
-/// The menu item is declared under NSServices in the app's Info.plist
-/// (see scripts/make-app.sh); macOS calls this method with the selected files
-/// and folders on a pasteboard.
-final class FinderServiceProvider: NSObject {
-    @objc(addToArchive:userData:error:)
-    func addToArchive(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
-        var urls = (pasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL]) ?? []
-        if urls.isEmpty,
-           let paths = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
-            urls = paths.map { URL(fileURLWithPath: $0) }
-        }
-        let items = urls.map(\.standardizedFileURL)
-        Task { @MainActor in
-            ArchiveModel.shared.addFromFinder(items)
-        }
     }
 }

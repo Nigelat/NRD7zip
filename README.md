@@ -5,15 +5,19 @@ NRD7zip is a native macOS desktop archive app built around the upstream 7-Zip co
 ## What works in this starter
 
 - Add files and folders and choose every setting in an **Add to Archive** window, like 7-Zip's on Windows: archive name and location, format (7z, zip, tar, wim, gzip, bzip2, xz), compression level, method, dictionary size, word size, solid block size, CPU threads, memory usage, split to volumes, free-form parameters, update mode, path mode, compress shared files, delete files after compression, and password with AES-256 or ZipCrypto (7z can also encrypt file names). Options that do not apply to the chosen format are greyed out. Create builds the archive with a progress bar and Stop; Cancel keeps the files listed so you can choose **Create…** again.
-- Right-click files or folders in Finder and choose **Services > Add to Archive with NRD7zip…** to open the same window (see "Finder right-click menu" below).
+- Right-click archives in Finder to **Open**, **Extract Files…**, **Extract Here**, **Extract to Own Folder** or **Test** them, like 7-Zip's Windows right-click menu. Several archives can be selected at once; with **Extract to Own Folder** each one goes into its own folder, named after the archive, next to it. Right-click any files to **Add to Archive…**, **Add to .7z**, **Add to .zip**, **Compress to .zip and Email**, or **Calculate Checksums**. See "Finder right-click menu" below.
+- An **Extract** window like Windows 7-Zip's: destination, path mode (full or no pathnames), overwrite mode (ask, overwrite, skip, rename extracted, rename existing), eliminate duplication of root folder, and an optional password. `.tar.gz`, `.tgz`, `.tar.xz` and similar are unpacked in one step.
+- **Tools** menu: checksums (CRC-32, CRC-64, XXH64, MD5, SHA-1, SHA-256, SHA-384, SHA-512, SHA3-256, BLAKE2sp) with a box to paste and compare a checksum, the 7-Zip **Benchmark**, and **Split File…** / **Combine Files…** (name.001, name.002, …).
+- **NRD7zip > Settings…** for the default extract options, like Windows 7-Zip's Tools > Options.
+- Open archives with **Open With > NRD7zip** or by dropping them on the Dock icon.
 - Open an archive and browse its contents in a table, including password-protected 7z and zip archives.
 - Enter an archive password in a native macOS sheet. A wrong password asks again; Cancel stops cleanly.
-- Extract the selected items, or the whole archive, to a folder you choose.
-- Test an archive for errors.
+- Extract the selected items, or the whole archive, with the Extract window.
+- Test an archive for errors, see its properties (type, method, solid, sizes), and delete selected items from it.
 - Stop a running operation with the Stop button (or Command-Period).
 - The app passes process arguments directly to `7zz`; it does not build shell command strings. Passwords are sent to `7zz` on standard input, not on the command line, so they do not appear in `ps` or Activity Monitor.
 
-This is an early development build, not yet a full replacement for the Windows File Manager. Drag-and-drop, polished overwrite handling, app packaging/signing, and cross-version compatibility testing remain to be done.
+This is an early development build, not yet a full replacement for the Windows File Manager. Drag-and-drop into the archive window, app signing, and cross-version compatibility testing remain to be done.
 
 ## Build and run on macOS
 
@@ -95,13 +99,47 @@ swift test
 
 ## Finder right-click menu
 
-The app adds **Add to Archive with NRD7zip…** to Finder's right-click menu, under **Services** (on some Macs it is under **Quick Actions** or at the bottom of the menu). It works without an Apple Developer ID.
+NRD7zip adds these items to Finder's right-click menu. They are macOS Services, so they work without an Apple Developer ID. The first five only appear when archives are selected.
+
+| Finder item | Windows 7-Zip item | What it does |
+| --- | --- | --- |
+| Open Archive with NRD7zip | Open archive | Shows the archive in the NRD7zip window. |
+| Extract Files with NRD7zip… | Extract files... | Opens the Extract window. |
+| Extract Here with NRD7zip | Extract Here | Extracts next to the archive. |
+| Extract to Own Folder with NRD7zip | Extract to "Name\" | Extracts each selected archive into a folder named after it, next to it (`Photos.zip` → `Photos/`). |
+| Test Archive with NRD7zip | Test archive | Checks each selected archive for errors. |
+| Add to Archive with NRD7zip… | Add to archive... | Opens the Add to Archive window. |
+| Add to .7z with NRD7zip | Add to "Name.7z" | Makes `Name.7z` next to the items straight away. |
+| Add to .zip with NRD7zip | Add to "Name.zip" | Makes `Name.zip` next to the items straight away. |
+| Compress to .zip and Email with NRD7zip | Compress to "Name.zip" and email | Attaches a new zip to a new message in Mail. |
+| Calculate Checksums with NRD7zip | CRC SHA | Shows CRC, SHA and other checksums. |
+
+Password-protected archives ask for the password in a sheet. When several archives are extracted, a password that worked for one is tried on the next. Cancelling a password skips that archive; **Stop** stops them all. A split archive is extracted through its first part (`.001` or `.part1.rar`); the other parts are ignored if selected too.
+
+The extract items use the options in **NRD7zip > Settings…**. "Ask before overwrite" (the default) asks once per archive, and only when a file would really be replaced: Replace, Skip, or Keep Both.
+
+To get the items:
 
 1. Put one copy of the app in your Applications folder and open it once, so macOS learns about it.
-2. If the item does not appear, refresh the Services list in Terminal with `/System/Library/CoreServices/pbs -flush`, then relaunch Finder (Option-right-click the Finder icon in the Dock > Relaunch).
-3. If it still does not appear, turn it on in **System Settings > Keyboard > Keyboard Shortcuts… > Services > Files and Folders > Add to Archive with NRD7zip…**.
+2. If the items do not appear, refresh the Services list in Terminal with `/System/Library/CoreServices/pbs -flush`, then relaunch Finder (Option-right-click the Finder icon in the Dock > Relaunch).
+3. If they still do not appear, or macOS shows them under **Quick Actions** or **Services**, turn them on or off in **System Settings > Keyboard > Keyboard Shortcuts… > Services > Files and Folders**. **NRD7zip > Settings…** has a button that opens that page.
 
 Several copies of the app (for example the three in `build/apps` and one in Downloads) can confuse the Services menu; keep just the one in Applications.
+
+### Windows 7-Zip features: what is in NRD7zip
+
+Added: the right-click items above; the Extract window with path mode, overwrite mode, eliminate duplication of root folder and password; Test; checksums (the CRC SHA menu); Benchmark; Split file and Combine files; archive properties; delete from archive; Settings for the extract defaults.
+
+Not added, and why:
+
+- **Cascaded "7-Zip >" submenu and icons in the menu**: macOS Services cannot have submenus or icons. A Finder Sync extension could, but it must be signed with a paid Apple Developer ID to load.
+- **"Extract to "Name\"" with the real name in the menu**: Service titles are fixed, so the item is called "Extract to Own Folder".
+- **Add to "Name.7z" and email**: the zip version covers it; most mail recipients cannot open .7z.
+- **Two-pane File Manager, Copy/Move, folder history, favourites**: Finder already does this on a Mac.
+- **Absolute pathnames when extracting**: it can write anywhere on the disk, so it is left out for safety.
+- **Restore file security, alternate data streams, NTFS links**: Windows-only file system features.
+- **Self-extracting archives (SFX)**: they are Windows programs and the macOS engine cannot make them.
+- **Language page and Editor/Viewer settings**: macOS handles languages, and Finder's Open With handles viewers.
 
 Self-extracting (SFX) archives are shown but greyed out: they are Windows programs, and the macOS 7-Zip engine cannot make them.
 

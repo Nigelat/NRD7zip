@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPS_DIR="${ROOT_DIR}/build/apps"
 ENGINE_DIR="${ROOT_DIR}/build/engine"
-VERSION="0.5.0"
+VERSION="0.6.0"
 MIN_MACOS="13.0"
 BUILD_ID="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)"
 # CFBundleVersion must be numbers separated by dots; use the commit count.
@@ -44,6 +44,77 @@ INTEL_BIN="$(swift build -c release --arch x86_64 --show-bin-path)/NRD7zip"
 UNIVERSAL_BIN="${ROOT_DIR}/build/universal-bin/NRD7zip"
 mkdir -p "$(dirname "${UNIVERSAL_BIN}")"
 lipo -create -output "${UNIVERSAL_BIN}" "${ARM_BIN}" "${INTEL_BIN}"
+
+# --- Finder right-click items (macOS Services) -------------------------------
+# Archive types the extract items appear for. public.archive covers zip, gzip,
+# bzip2, tar and every type declared below; the others are listed because some
+# apps declare them without saying they are archives.
+ARCHIVE_TYPES=(public.archive public.zip-archive org.7-zip.7-zip-archive com.rarlab.rar-archive
+  org.tukaani.xz-archive org.gnu.gnu-zip-archive org.gnu.gnu-zip-tar-archive public.bzip2-archive
+  public.tar-archive public.iso-image com.microsoft.cab public.cpio-archive)
+# Types macOS may not know, declared here so Finder recognises them:
+# identifier|description|extensions (space separated)
+IMPORTED=(
+  "org.7-zip.7-zip-archive|7-Zip archive|7z"
+  "com.rarlab.rar-archive|RAR archive|rar"
+  "org.tukaani.xz-archive|XZ archive|xz txz"
+  "net.nrd.NRD7zip.split-archive|Split archive part|001"
+  "net.nrd.NRD7zip.zstd-archive|Zstandard archive|zst tzst"
+  "net.nrd.NRD7zip.lzma-archive|LZMA archive|lzma tlz lz"
+  "net.nrd.NRD7zip.wim-archive|WIM image|wim swm esd"
+  "net.nrd.NRD7zip.arj-archive|ARJ archive|arj"
+  "net.nrd.NRD7zip.lzh-archive|LZH archive|lzh lha"
+  "net.nrd.NRD7zip.rpm-archive|RPM package|rpm"
+  "net.nrd.NRD7zip.deb-archive|Debian package|deb"
+  "net.nrd.NRD7zip.z-archive|Unix compress archive|z taz"
+  "net.nrd.NRD7zip.tbz-archive|Compressed tar archive|tbz tbz2"
+)
+# message|title|archives-only (yes/no). Titles are what Finder shows.
+SERVICE_LIST=(
+  "openArchive|Open Archive with NRD7zip|yes"
+  "extractFiles|Extract Files with NRD7zip…|yes"
+  "extractHere|Extract Here with NRD7zip|yes"
+  "extractToFolders|Extract to Own Folder with NRD7zip|yes"
+  "testArchives|Test Archive with NRD7zip|yes"
+  "addToArchive|Add to Archive with NRD7zip…|no"
+  "addTo7z|Add to .7z with NRD7zip|no"
+  "addToZip|Add to .zip with NRD7zip|no"
+  "compressAndEmail|Compress to .zip and Email with NRD7zip|no"
+  "calculateChecksums|Calculate Checksums with NRD7zip|no"
+)
+
+ARCHIVE_TYPES_XML=""
+for type in "${ARCHIVE_TYPES[@]}"; do
+  ARCHIVE_TYPES_XML+="<string>${type}</string>"
+done
+
+IMPORTED_TYPES=""
+for entry in "${IMPORTED[@]}"; do
+  IFS='|' read -r identifier description extensions <<< "${entry}"
+  ext_xml=""
+  for ext in ${extensions}; do ext_xml+="<string>${ext}</string>"; done
+  IMPORTED_TYPES+="    <dict>
+      <key>UTTypeIdentifier</key><string>${identifier}</string>
+      <key>UTTypeDescription</key><string>${description}</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.archive</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array>${ext_xml}</array></dict>
+    </dict>
+"
+done
+
+SERVICES=""
+for entry in "${SERVICE_LIST[@]}"; do
+  IFS='|' read -r message title archives_only <<< "${entry}"
+  if [[ "${archives_only}" == "yes" ]]; then types="${ARCHIVE_TYPES_XML}"; else types="<string>public.item</string>"; fi
+  SERVICES+="    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>${title}</string></dict>
+      <key>NSMessage</key><string>${message}</string>
+      <key>NSPortName</key><string>NRD7zip</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendFileTypes</key><array>${types}</array>
+    </dict>
+"
+done
 
 # make_app <folder name> <app binary> <7zz engine>
 make_app() {
@@ -88,15 +159,21 @@ make_app() {
   <key>NSHighResolutionCapable</key><true/>
   <key>NSServices</key>
   <array>
+${SERVICES}
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
     <dict>
-      <key>NSMenuItem</key>
-      <dict><key>default</key><string>Add to Archive with NRD7zip…</string></dict>
-      <key>NSMessage</key><string>addToArchive</string>
-      <key>NSPortName</key><string>NRD7zip</string>
-      <key>NSRequiredContext</key><dict/>
-      <key>NSSendFileTypes</key>
-      <array><string>public.item</string></array>
+      <key>CFBundleTypeName</key><string>Archive</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>${ARCHIVE_TYPES_XML}</array>
     </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+${IMPORTED_TYPES}
   </array>
 </dict>
 </plist>
@@ -122,7 +199,7 @@ if [[ -x "${LSREGISTER}" ]]; then
     "${LSREGISTER}" -f "${APPS_DIR}/${name}/NRD7zip.app" || true
   done
 fi
-# Refresh the Services menu so Finder shows "Add to Archive with NRD7zip…".
+# Refresh the Services menu so Finder shows the NRD7zip right-click items.
 /System/Library/CoreServices/pbs -update >/dev/null 2>&1 || true
 
 ROSETTA=""
