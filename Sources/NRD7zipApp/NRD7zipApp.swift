@@ -9,6 +9,7 @@ struct NRD7zipApp: App {
     init() {
         // A write to a closed pipe must surface as an error, never kill the app.
         signal(SIGPIPE, SIG_IGN)
+        AppInfo.log("Starting \(AppInfo.summary) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString), executable \(Bundle.main.executablePath ?? "?")")
     }
 
     var body: some Scene {
@@ -24,15 +25,21 @@ struct NRD7zipApp: App {
 /// runs we still promote the process to a regular app and ask to be activated.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        AppInfo.log("Will finish launching")
+        // A real .app bundle is already a regular app; only bare executables
+        // (swift run, Xcode) need promoting.
+        if !AppInfo.isAppBundle {
+            NSApp.setActivationPolicy(.regular)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppInfo.log("Did finish launching; windows: \(NSApp.windows.count)")
         AppActivation.bringToFront()
-        NSLog("%@", AppInfo.activationReport)
+        AppInfo.log(AppInfo.activationReport)
         // Report again once launch settles, to show whether activation stuck.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            NSLog("%@", AppInfo.activationReport)
+            AppInfo.log(AppInfo.activationReport + "; windows: \(NSApp.windows.count)")
         }
     }
 

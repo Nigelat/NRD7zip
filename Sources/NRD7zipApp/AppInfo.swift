@@ -11,7 +11,7 @@ enum AppInfo {
 
     /// The git commit for a packaged app, or "dev" for swift run / Xcode.
     static var build: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "dev"
+        Bundle.main.object(forInfoDictionaryKey: "NRDBuildID") as? String ?? "dev"
     }
 
     static var isAppBundle: Bool {
@@ -20,6 +20,24 @@ enum AppInfo {
 
     static var summary: String {
         "NRD7zip \(version) (build \(build), \(isAppBundle ? "app bundle" : "not an app bundle"))"
+    }
+
+    /// Appends a line to ~/Library/Logs/NRD7zip.log (and the Terminal when run
+    /// directly), so a launch that never shows a window can still be traced.
+    static func log(_ message: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+        let logs = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let file = logs.appendingPathComponent("NRD7zip.log")
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? Data(line.utf8).write(to: file)
+        }
     }
 
     @MainActor

@@ -15,6 +15,8 @@ ENGINE_DIR="${ROOT_DIR}/build/engine"
 VERSION="0.3.0"
 MIN_MACOS="13.0"
 BUILD_ID="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)"
+# CFBundleVersion must be numbers separated by dots; use the commit count.
+BUNDLE_NUMBER="$(git -C "${ROOT_DIR}" rev-list --count HEAD 2>/dev/null || echo 1)"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "This script must be run on macOS." >&2
@@ -49,9 +51,8 @@ make_app() {
   cp "${engine}" "${app}/Contents/Resources/7zz"
   chmod 755 "${app}/Contents/MacOS/NRD7zip" "${app}/Contents/Resources/7zz"
 
-  local archs arch_items=""
+  local archs
   archs="$(lipo -archs "${app}/Contents/MacOS/NRD7zip")"
-  for arch in ${archs}; do arch_items+="<string>${arch}</string>"; done
 
   cat > "${app}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -66,15 +67,17 @@ make_app() {
   <key>CFBundleDisplayName</key><string>NRD7zip</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleVersion</key><string>${BUILD_ID} ${name}</string>
+  <key>CFBundleVersion</key><string>${BUNDLE_NUMBER}</string>
+  <key>NRDBuildID</key><string>${BUILD_ID} ${name}</string>
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
-  <key>LSArchitecturePriority</key><array>${arch_items}</array>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
 
+  # Remove extended attributes (such as quarantine) that would break the signature.
+  xattr -cr "${app}"
   # Ad-hoc signature so macOS accepts the bundle as one app (no developer ID needed).
   codesign --force --sign - "${app}/Contents/Resources/7zz"
   codesign --force --sign - "${app}"
