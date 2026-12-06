@@ -46,9 +46,15 @@ open build/apps/Universal/NRD7zip.app
 | `build/apps/Intel/NRD7zip.app` | Intel Macs |
 | `build/apps/Universal/NRD7zip.app` | any Mac |
 
-### Using a copy downloaded from GitHub
+### Download a ready-made app
 
-Every GitHub Actions run attaches the three apps as downloads (`NRD7zip-AppleSilicon`, `NRD7zip-Intel`, `NRD7zip-Universal`). They are not signed with an Apple Developer ID, so macOS quarantines them and they may bounce in the Dock without opening, even after "Open Anyway". Unzip the app, move it to your Downloads folder, and clear the quarantine before opening it:
+Ready-made apps are on the [Releases page](https://github.com/Nigelat/NRD7zip/releases). Pick `NRD7zip-…-macOS-Universal.zip` if you are unsure; it runs on any Mac with macOS 13 or later. There are also Apple Silicon-only and Intel-only downloads. Every GitHub Actions run also attaches the three apps to the run as downloads.
+
+To publish a new release, push a version tag (for example `git tag v0.3.1 && git push origin v0.3.1`). The Release workflow builds all three apps and attaches them.
+
+### Opening a downloaded app
+
+Downloaded apps are not signed with an Apple Developer ID, so macOS quarantines them and they may bounce in the Dock without opening, even after "Open Anyway". Unzip the app, move it to your Downloads folder, and clear the quarantine before opening it:
 
 ```sh
 xattr -cr ~/Downloads/NRD7zip.app

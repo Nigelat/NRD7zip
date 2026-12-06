@@ -1,0 +1,63 @@
+name: Release
+
+# Push a tag such as v0.3.0 (or run this workflow by hand with a tag name) to
+# build the three apps and publish them on the repository's Releases page.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release (for example v0.3.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Build engines and apps
+        run: ./scripts/make-app.sh
+
+      - name: Zip the apps
+        run: |
+          cd build/apps
+          for name in Universal AppleSilicon Intel; do
+            codesign --verify "$name/NRD7zip.app"
+            ditto -c -k --keepParent "$name/NRD7zip.app" "NRD7zip-${TAG}-macOS-${name}.zip"
+          done
+          ls -la *.zip
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          NRD7zip ${TAG} for macOS 13 or later.
+
+          | Download | For |
+          | --- | --- |
+          | NRD7zip-${TAG}-macOS-Universal.zip | any Mac (recommended) |
+          | NRD7zip-${TAG}-macOS-AppleSilicon.zip | Apple Silicon Macs: M1, M2, M3, M4 and later |
+          | NRD7zip-${TAG}-macOS-Intel.zip | Intel Macs |
+
+          **Before the first launch:** these apps are not signed with an Apple Developer ID, so macOS blocks them and they may bounce in the Dock without opening. Unzip, move NRD7zip.app to your Downloads folder, then run in Terminal:
+
+              xattr -cr ~/Downloads/NRD7zip.app
+              open ~/Downloads/NRD7zip.app
+          NOTES
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/apps/*.zip --clobber
+          else
+            gh release create "$TAG" build/apps/*.zip --title "NRD7zip ${TAG}" --notes-file notes.md
+          fi
