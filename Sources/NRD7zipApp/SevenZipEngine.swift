@@ -1,9 +1,11 @@
 import Foundation
+import Dispatch
 
 struct SevenZipEngine {
     enum EngineError: LocalizedError {
         case missing
         case failed(status: Int32, output: String)
+        case timedOut
 
         var errorDescription: String? {
             switch self {
@@ -12,6 +14,8 @@ struct SevenZipEngine {
             case let .failed(status, output):
                 let details = output.trimmingCharacters(in: .whitespacesAndNewlines)
                 return details.isEmpty ? "7-Zip stopped with exit code \(status)." : "7-Zip stopped with exit code \(status).\n\n\(details)"
+            case .timedOut:
+                return "7-Zip did not finish within five minutes. If this archive is password-protected, choose Enter Archive Password and try again."
             }
         }
     }
@@ -47,22 +51,41 @@ struct SevenZipEngine {
     private static func execute(executable: URL, arguments: [String]) throws -> String {
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("nrd7zip-\(UUID().uuidString).log")
-        FileManager.default.createFile(atPath: outputURL.path, contents: nil)
+        guard FileManager.default.createFile(atPath: outputURL.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         defer { try? FileManager.default.removeItem(at: outputURL) }
 
         let outputHandle = try FileHandle(forWritingTo: outputURL)
         defer { try? outputHandle.close() }
 
+        // Never allow 7zz to wait for an invisible interactive password prompt.
+        // Passwords supplied by the UI are passed explicitly as -p{password}.
+        guard let nullInput = FileHandle(forReadingAtPath: "/dev/null") else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        defer { try? nullInput.close() }
+
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
+        process.standardInput = nullInput
         process.standardOutput = outputHandle
         process.standardError = outputHandle
 
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         try process.run()
-        process.waitUntilExit()
-        try outputHandle.synchronize()
 
+        // Avoid leaving the SwiftUI activity state stuck forever if a child process
+        // becomes blocked, including when an encrypted archive needs a password.
+        guard finished.wait(timeout: .now() + .seconds(300)) == .success else {
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
+            throw EngineError.timedOut
+        }
+
+        try outputHandle.synchronize()
         let data = try Data(contentsOf: outputURL)
         let output = String(decoding: data, as: UTF8.self)
         guard process.terminationStatus == 0 else {
