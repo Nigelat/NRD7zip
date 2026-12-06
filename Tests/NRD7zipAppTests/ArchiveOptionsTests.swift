@@ -78,6 +78,7 @@ final class ArchiveOptionsTests: XCTestCase {
 
         // A method left over from another format falls back to the format's own.
         options.format = .zip
+        options.method = .lzma2 // 7z-only method
         XCTAssertEqual(options.effectiveMethod, .deflate)
         options.level = 0
         XCTAssertNil(options.effectiveMethod)
