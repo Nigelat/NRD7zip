@@ -35,8 +35,18 @@ For everyday use and testing, build a real app instead of using `swift run`. Typ
 
 ```sh
 ./scripts/make-app.sh
-open build/NRD7zip.app
+open build/apps/Universal/NRD7zip.app
 ```
+
+`make-app.sh` always builds three apps (all need macOS 13 or later):
+
+| App | For |
+| --- | --- |
+| `build/apps/AppleSilicon/NRD7zip.app` | Apple Silicon Macs (M1, M2, M3, M4 and later) |
+| `build/apps/Intel/NRD7zip.app` | Intel Macs |
+| `build/apps/Universal/NRD7zip.app` | any Mac |
+
+The engine script likewise builds `build/engine/arm64/7zz`, `build/engine/x86_64/7zz` and `build/engine/universal/7zz`. GitHub Actions builds all three apps on every push and attaches them to the run as downloads.
 
 The Activity panel's first line shows the version and build (the git commit) and says "app bundle", so you can confirm which build is running.
 
@@ -78,7 +88,7 @@ swift test
    cd -
    ```
 
-2. Build and start the app with `./scripts/make-app.sh` and then `open build/NRD7zip.app`. Choose **Open Archive…** > `names-encrypted.7z`. A password sheet appears. Enter `wrong`: the sheet asks again with "Incorrect password". Enter `secret`: the contents appear in the table.
+2. Build and start the app with `./scripts/make-app.sh` and then `open build/apps/Universal/NRD7zip.app`. Choose **Open Archive…** > `names-encrypted.7z`. A password sheet appears. Enter `wrong`: the sheet asks again with "Incorrect password". Enter `secret`: the contents appear in the table.
 3. Select `folder`, choose **Extract Selected…**, pick an empty folder. Only `folder/b.txt` is extracted and Finder shows the folder.
 4. Open `contents-encrypted.7z`. The contents appear without a password (only the data is encrypted) with a lock icon. Choose **Extract All…**: the password sheet appears before extracting.
 5. Press **Cancel** in any password sheet, and **Stop** during a long extraction. Each time the status bar returns to **Ready**.

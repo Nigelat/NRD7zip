@@ -23,7 +23,7 @@ jobs:
         id: engine-cache
         uses: actions/cache@v5
         with:
-          path: build/engine/7zz
+          path: build/engine
           key: 7zz-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-7zip-macos.sh') }}
 
       - name: Build 7-Zip engine
@@ -39,15 +39,37 @@ jobs:
       - name: Build app (Xcode)
         run: xcodebuild -scheme NRD7zip -destination 'platform=macOS' build
 
-      - name: Package NRD7zip.app
+      - name: Package NRD7zip.app (Apple Silicon, Intel, Universal)
         run: |
           ./scripts/make-app.sh
-          plutil -lint build/NRD7zip.app/Contents/Info.plist
-          codesign --verify --verbose build/NRD7zip.app
-          ditto -c -k --keepParent build/NRD7zip.app build/NRD7zip.zip
+          cd build/apps
+          for name in AppleSilicon Intel Universal; do
+            app="$name/NRD7zip.app"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --verify --verbose "$app"
+            echo "$name app: $(lipo -archs "$app/Contents/MacOS/NRD7zip"); engine: $(lipo -archs "$app/Contents/Resources/7zz")"
+            otool -l "$app/Contents/MacOS/NRD7zip" | grep -A3 LC_BUILD_VERSION | grep minos
+            ditto -c -k --keepParent "$app" "NRD7zip-$name.zip"
+          done
+          # Each engine must actually run on this (Apple Silicon) runner; Intel via Rosetta.
+          AppleSilicon/NRD7zip.app/Contents/Resources/7zz i | head -3
+          Universal/NRD7zip.app/Contents/Resources/7zz i | head -3
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then Intel/NRD7zip.app/Contents/Resources/7zz i | head -3; fi
 
-      - name: Upload NRD7zip.app
+      - name: Upload Apple Silicon app
         uses: actions/upload-artifact@v5
         with:
-          name: NRD7zip-app
-          path: build/NRD7zip.zip
+          name: NRD7zip-AppleSilicon
+          path: build/apps/NRD7zip-AppleSilicon.zip
+
+      - name: Upload Intel app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-Intel
+          path: build/apps/NRD7zip-Intel.zip
+
+      - name: Upload Universal app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-Universal
+          path: build/apps/NRD7zip-Universal.zip
