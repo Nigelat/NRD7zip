@@ -38,3 +38,16 @@ jobs:
 
       - name: Build app (Xcode)
         run: xcodebuild -scheme NRD7zip -destination 'platform=macOS' build
+
+      - name: Package NRD7zip.app
+        run: |
+          ./scripts/make-app.sh
+          plutil -lint build/NRD7zip.app/Contents/Info.plist
+          codesign --verify --verbose build/NRD7zip.app
+          ditto -c -k --keepParent build/NRD7zip.app build/NRD7zip.zip
+
+      - name: Upload NRD7zip.app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-app
+          path: build/NRD7zip.zip

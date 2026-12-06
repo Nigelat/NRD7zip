@@ -31,6 +31,15 @@ cd NRD7zip
 swift run
 ```
 
+For everyday use and testing, build a real app instead of using `swift run`. Typing in password boxes only works reliably in the app bundle, because a program started from Terminal may leave Terminal as the active app:
+
+```sh
+./scripts/make-app.sh
+open build/NRD7zip.app
+```
+
+The Activity panel's first line shows the version and build (the git commit) and says "app bundle", so you can confirm which build is running.
+
 The first engine build fetches the pinned upstream source into the ignored `Vendor/7zip/` folder. The executable is produced at `build/engine/7zz`. The app looks for it there while developing (both from `swift run` and from Xcode). You can also point the app at another engine with the `NRD7ZIP_ENGINE` environment variable. For a packaged app, place the executable in the app's Resources folder.
 
 You can verify the engine separately with:
@@ -69,10 +78,11 @@ swift test
    cd -
    ```
 
-2. Run the app and choose **Open Archive…** > `names-encrypted.7z`. A password sheet appears. Enter `wrong`: the sheet asks again with "Incorrect password". Enter `secret`: the contents appear in the table.
+2. Build and start the app with `./scripts/make-app.sh` and then `open build/NRD7zip.app`. Choose **Open Archive…** > `names-encrypted.7z`. A password sheet appears. Enter `wrong`: the sheet asks again with "Incorrect password". Enter `secret`: the contents appear in the table.
 3. Select `folder`, choose **Extract Selected…**, pick an empty folder. Only `folder/b.txt` is extracted and Finder shows the folder.
 4. Open `contents-encrypted.7z`. The contents appear without a password (only the data is encrypted) with a lock icon. Choose **Extract All…**: the password sheet appears before extracting.
 5. Press **Cancel** in any password sheet, and **Stop** during a long extraction. Each time the status bar returns to **Ready**.
+6. With Terminal still open, open an encrypted archive and type the password. The dots must appear in the password field, not in Terminal.
 
 ## Safety note
 

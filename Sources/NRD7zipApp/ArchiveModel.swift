@@ -22,7 +22,7 @@ final class ArchiveModel: ObservableObject {
 
     // Activity.
     @Published private(set) var busyMessage: String?
-    @Published private(set) var log = "Choose files to create an archive, or open an existing archive."
+    @Published private(set) var log = AppInfo.summary + "\n\nChoose files to create an archive, or open an existing archive."
 
     // Create options.
     @Published var archiveFormat = "7z"

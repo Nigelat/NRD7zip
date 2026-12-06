@@ -110,7 +110,7 @@ enum MacDialogs {
 
     private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         // Keystrokes only reach our fields while NRD7zip is the active app.
-        NSApp.activate(ignoringOtherApps: true)
+        AppActivation.bringToFront()
         guard let window else { return alert.runModal() }
         window.makeKeyAndOrderFront(nil)
         return await withCheckedContinuation { continuation in
