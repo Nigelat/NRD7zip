@@ -9,7 +9,16 @@ import Foundation
 /// error, wrong password, cancelled prompt or a press of Stop.
 @MainActor
 final class ArchiveModel: ObservableObject {
-    static let formats = ["7z", "zip", "tar"]
+    /// One model for the app, so the Finder "Add to Archive" service and the
+    /// window work on the same state.
+    static let shared = ArchiveModel()
+
+    /// What the "Add to Archive" window is showing, or nil when it is closed.
+    struct AddRequest: Identifiable {
+        let id = UUID()
+        var items: [URL]
+        var options: ArchiveOptions
+    }
 
     // Files chosen for a new archive.
     @Published var selectedFiles: [URL] = []
@@ -22,13 +31,10 @@ final class ArchiveModel: ObservableObject {
 
     // Activity.
     @Published private(set) var busyMessage: String?
+    /// Percentage of the running operation, when 7-Zip reports one.
+    @Published private(set) var progress: Int?
+    @Published var addRequest: AddRequest?
     @Published private(set) var log = AppInfo.summary + "\n\nChoose files to create an archive, or open an existing archive."
-
-    // Create options.
-    @Published var archiveFormat = "7z"
-    @Published var createPassword = ""
-    @Published var confirmPassword = ""
-    @Published var encryptFileNames = false
 
     /// Password for the open archive. Kept in memory only.
     private var archivePassword: String?
@@ -43,11 +49,55 @@ final class ArchiveModel: ObservableObject {
         perform("Choosing files…") { model in
             let urls = await MacDialogs.chooseItemsToArchive()
             guard !urls.isEmpty else { return }
+            if model.hasArchive { model.selectedFiles = [] }
             let newFiles = urls.filter { !model.selectedFiles.contains($0) }
             model.closeArchive()
             model.selectedFiles.append(contentsOf: newFiles)
-            model.log = "Added \(newFiles.count) item(s). Choose Create to continue."
+            model.log = "Added \(newFiles.count) item(s). Choose the archive settings, then Create."
+            // Open the "Add to Archive" window on the next main-loop turn, after
+            // this operation has finished and cleared the busy state.
+            DispatchQueue.main.async { model.showAddToArchive() }
         }
+    }
+
+    /// Files or folders sent from Finder (right-click > Services > Add to
+    /// Archive with NRD7zip…). Replaces the current list and opens the window.
+    func addFromFinder(_ urls: [URL]) {
+        AppInfo.log("Finder service: \(urls.count) item(s)")
+        guard !urls.isEmpty else { return }
+        AppActivation.bringToFront()
+        guard !isBusy else {
+            MacDialogs.showError("NRD7zip is busy. Press Stop or wait for the current task to finish, then try again.")
+            return
+        }
+        guard addRequest == nil else {
+            MacDialogs.showError("An “Add to Archive” window is already open. Finish or cancel it first.")
+            return
+        }
+        closeArchive()
+        selectedFiles = urls
+        log = "Added \(urls.count) item(s) from Finder. Choose the archive settings, then Create."
+        showAddToArchive()
+    }
+
+    func noteAddCancelled() {
+        log = "Archive not created. The \(selectedFiles.count) item(s) are still in the list; choose Create… to change the settings and try again."
+    }
+
+    /// Opens the "Add to Archive" window for the files in the list.
+    func showAddToArchive() {
+        guard !selectedFiles.isEmpty, !isBusy else { return }
+        var options = ArchiveOptions.saved()
+        let items = selectedFiles
+        if options.format.isSingleFileOnly && items.count != 1 {
+            options.format = .sevenZip
+        }
+        let folder = items[0].deletingLastPathComponent()
+        options.archivePath = folder
+            .appendingPathComponent(ArchiveOptions.defaultName(for: items))
+            .appendingPathExtension(options.format.fileExtension)
+            .path
+        addRequest = AddRequest(items: items, options: options)
     }
 
     func removeAllFiles() {
@@ -122,43 +172,74 @@ final class ArchiveModel: ObservableObject {
         }
     }
 
-    func createArchive() {
-        let format = archiveFormat
-        let password = createPassword
-        let encryptNames = encryptFileNames && format == "7z"
-        let files = selectedFiles
-        guard !files.isEmpty else { return }
+    /// Creates the archive with the settings chosen in the "Add to Archive" window.
+    func createArchive(with options: ArchiveOptions, items: [URL]) {
+        guard !items.isEmpty else { return }
+        options.save()
+        let output = options.outputURL(defaultFolder: items[0].deletingLastPathComponent())
+        let arguments = options.arguments(output: output, items: items)
+        let password = options.usesPassword ? options.password : nil
+        let fileManager = FileManager.default
+        let existedBefore = fileManager.fileExists(atPath: output.path)
+            || fileManager.fileExists(atPath: output.path + ".001")
 
-        perform("Choosing destination…") { model in
-            guard let destination = await MacDialogs.chooseArchiveDestination(defaultName: "Archive.\(format)") else {
-                return
+        perform("Creating \(output.lastPathComponent)…") { model in
+            var isFolder: ObjCBool = false
+            let folder = output.deletingLastPathComponent()
+            guard fileManager.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
+                throw CreateError.missingFolder(folder.path)
             }
-            let outputURL = destination.pathExtension.lowercased() == format
-                ? destination
-                : destination.appendingPathExtension(format)
 
-            var arguments = ["a", "-t\(format)", "-bsp0", "-spd"]
-            if !password.isEmpty {
-                // A bare -p makes 7-Zip ask for the password (and, when creating,
-                // ask again to verify it), so it is fed twice on standard input.
-                arguments.append("-p")
-                if encryptNames { arguments.append("-mhe=on") }
+            AppInfo.log("Create: \(arguments.dropLast(items.count).joined(separator: " ")) [\(items.count) item(s)]")
+            model.progress = 0
+            let result: String
+            do {
+                // A bare -p makes 7-Zip ask for the password and then ask again to
+                // verify it, so it is fed twice on standard input.
+                result = try await SevenZipEngine.run(
+                    arguments,
+                    password: password.map { $0 + "\n" + $0 },
+                    onProgress: { [weak model] percent in model?.progress = percent }
+                )
+            } catch {
+                // Do not leave a half-written new archive behind.
+                if !existedBefore { model.removePartialArchive(output) }
+                throw error
             }
-            arguments.append(outputURL.path)
-            arguments.append("--")
-            arguments.append(contentsOf: files.map(\.path))
 
-            model.busyMessage = "Creating \(outputURL.lastPathComponent)…"
-            let output = try await SevenZipEngine.run(
-                arguments,
-                password: password.isEmpty ? nil : password + "\n" + password
-            )
-            model.clearCreateOptions()
             model.selectedFiles = []
-            model.archiveURL = outputURL
-            model.archivePassword = password.isEmpty ? nil : password
-            model.log = "Created \(outputURL.path)\n\n" + model.summary(of: output)
-            try await model.loadContents(of: outputURL)
+            let opened = options.firstVolumeURL(for: output)
+            model.archiveURL = opened
+            model.archivePassword = password
+            var message = "Created \(output.path)"
+            if opened != output { message += "\nSplit into volumes; opened the first one, \(opened.lastPathComponent)." }
+            if options.deleteAfterCompression { message += "\nThe original files were deleted." }
+            model.log = message + "\n\n" + model.summary(of: result)
+            try await model.loadContents(of: opened)
+            model.log = message + "\n\n" + model.summary(of: result) + "\n\n" + model.log
+            NSWorkspace.shared.activateFileViewerSelecting([opened])
+        }
+    }
+
+    enum CreateError: LocalizedError {
+        case missingFolder(String)
+        var errorDescription: String? {
+            switch self {
+            case let .missingFolder(path):
+                return "The folder “\(path)” does not exist. Choose another place for the archive."
+            }
+        }
+    }
+
+    private func removePartialArchive(_ output: URL) {
+        let fileManager = FileManager.default
+        try? fileManager.removeItem(at: output)
+        var index = 1
+        while true {
+            let volume = URL(fileURLWithPath: output.path + String(format: ".%03d", index))
+            guard fileManager.fileExists(atPath: volume.path) else { break }
+            try? fileManager.removeItem(at: volume)
+            index += 1
         }
     }
 
@@ -178,6 +259,7 @@ final class ArchiveModel: ObservableObject {
             guard let self else { return }
             defer {
                 self.busyMessage = nil
+                self.progress = nil
                 self.currentTask = nil
             }
             do {
@@ -253,12 +335,6 @@ final class ArchiveModel: ObservableObject {
         selection = []
         isEncrypted = false
         archivePassword = nil
-    }
-
-    private func clearCreateOptions() {
-        createPassword = ""
-        confirmPassword = ""
-        encryptFileNames = false
     }
 
     /// Paths of the selected entries, dropping items already covered by a

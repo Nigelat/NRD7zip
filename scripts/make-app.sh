@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPS_DIR="${ROOT_DIR}/build/apps"
 ENGINE_DIR="${ROOT_DIR}/build/engine"
-VERSION="0.3.0"
+VERSION="0.4.0"
 MIN_MACOS="13.0"
 BUILD_ID="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)"
 # CFBundleVersion must be numbers separated by dots; use the commit count.
@@ -72,6 +72,18 @@ make_app() {
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict><key>default</key><string>Add to Archive with NRD7zip…</string></dict>
+      <key>NSMessage</key><string>addToArchive</string>
+      <key>NSPortName</key><string>NRD7zip</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendFileTypes</key>
+      <array><string>public.item</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST
@@ -96,6 +108,8 @@ if [[ -x "${LSREGISTER}" ]]; then
     "${LSREGISTER}" -f "${APPS_DIR}/${name}/NRD7zip.app" || true
   done
 fi
+# Refresh the Services menu so Finder shows "Add to Archive with NRD7zip…".
+/System/Library/CoreServices/pbs -update >/dev/null 2>&1 || true
 
 ROSETTA=""
 if [[ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" == "1" ]]; then

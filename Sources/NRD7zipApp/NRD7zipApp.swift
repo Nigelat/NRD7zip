@@ -24,8 +24,14 @@ struct NRD7zipApp: App {
 /// supported way to run it is the app bundle from scripts/make-app.sh. For bare
 /// runs we still promote the process to a regular app and ask to be activated.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let finderService = FinderServiceProvider()
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         AppInfo.log("Will finish launching")
+        // Set before launch finishes so a Finder request that launched the app
+        // is delivered to us.
+        NSApp.servicesProvider = finderService
+        NSUpdateDynamicServices()
         // A real .app bundle is already a regular app; only bare executables
         // (swift run, Xcode) need promoting.
         if !AppInfo.isAppBundle {
@@ -57,5 +63,27 @@ enum AppActivation {
             NSApp.activate(ignoringOtherApps: true)
         }
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// Handles Finder's right-click > Services > "Add to Archive with NRD7zip…".
+/// The menu item is declared under NSServices in the app's Info.plist
+/// (see scripts/make-app.sh); macOS calls this method with the selected files
+/// and folders on a pasteboard.
+final class FinderServiceProvider: NSObject {
+    @objc(addToArchive:userData:error:)
+    func addToArchive(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        var urls = (pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+        if urls.isEmpty,
+           let paths = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
+            urls = paths.map { URL(fileURLWithPath: $0) }
+        }
+        let items = urls.map(\.standardizedFileURL)
+        Task { @MainActor in
+            ArchiveModel.shared.addFromFinder(items)
+        }
     }
 }
