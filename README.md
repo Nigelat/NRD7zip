@@ -107,7 +107,7 @@ Self-extracting (SFX) archives are shown but greyed out: they are Windows progra
 
 ## About window
 
-Choose **NRD7zip > About NRD7zip** to see the version, which of the three apps is running (Universal, Apple Silicon or Intel), the build time in Bogota time, and the credits. The logo comes from `Resources/NRDLogo.png`, which `make-app.sh` copies into each app; without that file the window shows the app icon. The About text lives in `AboutInfo` in `Sources/NRD7zipApp/AboutWindow.swift`.
+Choose **NRD7zip > About NRD7zip** to see the version, which of the three apps is running (Universal, Apple Silicon or Intel), the build time in Bogota time, and the credits. The logo comes from `Resources/NRDLogo.png` (currently a placeholder; replace it with any PNG of the same name, ideally square and at least 512 px), which `make-app.sh` copies into each app; without that file the window shows the app icon. The About text lives in `AboutInfo` in `Sources/NRD7zipApp/AboutWindow.swift`.
 
 ## Manual test: password-protected archives
 
