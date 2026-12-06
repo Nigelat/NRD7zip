@@ -4,7 +4,8 @@ NRD7zip is a native macOS desktop archive app built around the upstream 7-Zip co
 
 ## What works in this starter
 
-- Choose files and folders and create `.7z`, `.zip`, or `.tar` archives, optionally password-protected (7z can also encrypt file names).
+- Add files and folders and choose every setting in an **Add to Archive** window, like 7-Zip's on Windows: archive name and location, format (7z, zip, tar, wim, gzip, bzip2, xz), compression level, method, dictionary size, word size, solid block size, CPU threads, memory usage, split to volumes, free-form parameters, update mode, path mode, compress shared files, delete files after compression, and password with AES-256 or ZipCrypto (7z can also encrypt file names). Options that do not apply to the chosen format are greyed out. Create builds the archive with a progress bar and Stop; Cancel keeps the files listed so you can choose **Create…** again.
+- Right-click files or folders in Finder and choose **Services > Add to Archive with NRD7zip…** to open the same window (see "Finder right-click menu" below).
 - Open an archive and browse its contents in a table, including password-protected 7z and zip archives.
 - Enter an archive password in a native macOS sheet. A wrong password asks again; Cancel stops cleanly.
 - Extract the selected items, or the whole archive, to a folder you choose.
@@ -12,7 +13,7 @@ NRD7zip is a native macOS desktop archive app built around the upstream 7-Zip co
 - Stop a running operation with the Stop button (or Command-Period).
 - The app passes process arguments directly to `7zz`; it does not build shell command strings. Passwords are sent to `7zz` on standard input, not on the command line, so they do not appear in `ps` or Activity Monitor.
 
-This is an early development build, not yet a full replacement for the Windows File Manager. Progress percentages, drag-and-drop, Finder integration, polished overwrite handling, app packaging/signing, and cross-version compatibility testing remain to be done.
+This is an early development build, not yet a full replacement for the Windows File Manager. Drag-and-drop, polished overwrite handling, app packaging/signing, and cross-version compatibility testing remain to be done.
 
 ## Build and run on macOS
 
@@ -91,6 +92,18 @@ The tests need full Xcode (not only the Command Line Tools). Build the engine fi
 ./scripts/build-7zip-macos.sh
 swift test
 ```
+
+## Finder right-click menu
+
+The app adds **Add to Archive with NRD7zip…** to Finder's right-click menu, under **Services** (on some Macs it is under **Quick Actions** or at the bottom of the menu). It works without an Apple Developer ID.
+
+1. Put one copy of the app in your Applications folder and open it once, so macOS learns about it.
+2. If the item does not appear, refresh the Services list in Terminal with `/System/Library/CoreServices/pbs -flush`, then relaunch Finder (Option-right-click the Finder icon in the Dock > Relaunch).
+3. If it still does not appear, turn it on in **System Settings > Keyboard > Keyboard Shortcuts… > Services > Files and Folders > Add to Archive with NRD7zip…**.
+
+Several copies of the app (for example the three in `build/apps` and one in Downloads) can confuse the Services menu; keep just the one in Applications.
+
+Self-extracting (SFX) archives are shown but greyed out: they are Windows programs, and the macOS 7-Zip engine cannot make them.
 
 ## Manual test: password-protected archives
 

@@ -64,14 +64,27 @@ enum SevenZipEngine {
 
     /// Runs `7zz` with `arguments`. When `password` is non-nil it is supplied on
     /// standard input in answer to 7-Zip's own "Enter password" prompt.
-    static func run(_ arguments: [String], password: String? = nil) async throws -> String {
+    ///
+    /// When `onProgress` is given, the output is watched while 7-Zip works and
+    /// each new percentage (0...100) is reported on the main actor. The
+    /// arguments must then include `-bsp1` so 7-Zip prints its progress.
+    static func run(
+        _ arguments: [String],
+        password: String? = nil,
+        onProgress: (@MainActor @Sendable (Int) -> Void)? = nil
+    ) async throws -> String {
         guard let executable = executableURL() else {
             throw EngineError.missing
         }
-        return try await run(executable: executable, arguments: arguments, password: password)
+        return try await run(executable: executable, arguments: arguments, password: password, onProgress: onProgress)
     }
 
-    static func run(executable: URL, arguments: [String], password: String?) async throws -> String {
+    static func run(
+        executable: URL,
+        arguments: [String],
+        password: String?,
+        onProgress: (@MainActor @Sendable (Int) -> Void)? = nil
+    ) async throws -> String {
         try Task.checkCancellation()
 
         let outputURL = FileManager.default.temporaryDirectory
@@ -120,6 +133,22 @@ enum SevenZipEngine {
         }
 
         let box = ProcessBox(process)
+
+        // Watch the end of the output file for 7-Zip's "NN%" progress lines.
+        let watcher: Task<Void, Never>? = onProgress.map { report in
+            Task.detached(priority: .utility) {
+                var last = -1
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if let percent = latestPercent(inFileAt: outputURL), percent != last {
+                        last = percent
+                        await report(percent)
+                    }
+                }
+            }
+        }
+        defer { watcher?.cancel() }
+
         let status: Int32 = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
                 process.terminationHandler = { finished in
@@ -169,6 +198,33 @@ enum SevenZipEngine {
             return .passwordRequired
         }
         return .failed(status: status, output: output)
+    }
+
+    /// Reads the last few hundred bytes of the output file and returns the most
+    /// recent progress percentage, if any.
+    static func latestPercent(inFileAt url: URL) -> Int? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        let start = size > 512 ? size - 512 : 0
+        guard (try? handle.seek(toOffset: start)) != nil,
+              let data = try? handle.readToEnd() else { return nil }
+        return latestPercent(in: String(decoding: data, as: UTF8.self))
+    }
+
+    /// 7-Zip redraws its progress line with backspaces, so the output looks like
+    /// "  5% 3 + a.txt\b\b\b…  42% 9 + b.txt". Returns the last percentage.
+    static func latestPercent(in text: String) -> Int? {
+        let segments = text.split(whereSeparator: { $0 == "\u{8}" || $0.isNewline })
+        for segment in segments.reversed() {
+            let trimmed = segment.drop(while: { $0 == " " })
+            guard let percentIndex = trimmed.firstIndex(of: "%") else { continue }
+            let digits = trimmed[trimmed.startIndex..<percentIndex]
+            if !digits.isEmpty, digits.count <= 3, digits.allSatisfy(\.isNumber), let value = Int(digits), value <= 100 {
+                return value
+            }
+        }
+        return nil
     }
 
     /// The lines of 7-Zip output worth showing to a person.

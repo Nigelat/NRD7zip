@@ -106,6 +106,28 @@ enum MacDialogs {
         return response == .OK ? panel.url : nil
     }
 
+    /// The "…" button of the Add to Archive window. That window is itself a
+    /// sheet, so the save panel is attached to it (a sheet on the main window
+    /// would wait until the Add to Archive window closed).
+    static func chooseArchiveLocation(current: URL) async -> URL? {
+        let panel = NSSavePanel()
+        panel.title = "Choose where to save the archive"
+        panel.prompt = "Choose"
+        panel.directoryURL = current.deletingLastPathComponent()
+        panel.nameFieldStringValue = current.lastPathComponent
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        guard let sheetWindow = NSApp.keyWindow, sheetWindow.sheetParent != nil else {
+            return panel.runModal() == .OK ? panel.url : nil
+        }
+        let response = await withCheckedContinuation { continuation in
+            panel.beginSheetModal(for: sheetWindow) { response in
+                continuation.resume(returning: response)
+            }
+        }
+        return response == .OK ? panel.url : nil
+    }
+
     // MARK: - Presentation
 
     private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {

@@ -3,8 +3,7 @@ import SwiftUI
 
 @MainActor
 struct ContentView: View {
-    @StateObject private var model = ArchiveModel()
-    @State private var showingCreateOptions = false
+    @ObservedObject private var model = ArchiveModel.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,8 +30,20 @@ struct ContentView: View {
         }
         .frame(minWidth: 560, minHeight: 420)
         .background(Color(nsColor: .windowBackgroundColor))
-        .sheet(isPresented: $showingCreateOptions) {
-            createOptionsSheet
+        .sheet(item: $model.addRequest) { request in
+            AddToArchiveView(
+                items: request.items,
+                options: request.options,
+                onCreate: { options in
+                    model.addRequest = nil
+                    // Start on the next main-actor turn so the sheet has begun closing.
+                    Task { @MainActor in model.createArchive(with: options, items: request.items) }
+                },
+                onCancel: {
+                    model.addRequest = nil
+                    model.noteAddCancelled()
+                }
+            )
         }
     }
 
@@ -69,7 +80,6 @@ struct ContentView: View {
                 createButton
                 archiveActionsMenu
                 Spacer(minLength: 4)
-                formatPicker
             }
             HStack(spacing: 8) {
                 Button("Add", systemImage: "plus") { model.addFiles() }
@@ -80,7 +90,6 @@ struct ContentView: View {
                 createButton
                 archiveActionsMenu
                 Spacer(minLength: 2)
-                formatPicker
             }
         }
         .buttonStyle(.bordered)
@@ -103,10 +112,10 @@ struct ContentView: View {
 
     private var createButton: some View {
         Button("Create…", systemImage: "archivebox") {
-            showingCreateOptions = true
+            model.showAddToArchive()
         }
         .disabled(model.selectedFiles.isEmpty)
-        .help("Create an archive and choose password options")
+        .help("Open the Add to Archive window for the files in the list")
     }
 
     private var archiveActionsMenu: some View {
@@ -128,62 +137,6 @@ struct ContentView: View {
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-    }
-
-    private var formatPicker: some View {
-        Picker("Format", selection: $model.archiveFormat) {
-            ForEach(ArchiveModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
-        }
-        .frame(width: 105)
-        .help("Format used when creating a new archive")
-    }
-
-    // MARK: - Create sheet
-
-    private var createOptionsSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Create Archive")
-                .font(.title2.bold())
-            Form {
-                Picker("Archive format", selection: $model.archiveFormat) {
-                    ForEach(ArchiveModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
-                }
-                SecureField("Password (optional)", text: $model.createPassword)
-                SecureField("Confirm password", text: $model.confirmPassword)
-                if model.archiveFormat == "7z" {
-                    Toggle("Encrypt file names", isOn: $model.encryptFileNames)
-                        .disabled(model.createPassword.isEmpty)
-                }
-            }
-            if passwordsDiffer {
-                Label("Passwords do not match.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            Text("A password protects archive contents. File-name encryption is available for 7z archives only. TAR archives cannot be encrypted.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { showingCreateOptions = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Continue…") {
-                    showingCreateOptions = false
-                    // Start on the next main-actor turn so the SwiftUI sheet has begun
-                    // closing; AppKit queues the save panel behind it if needed.
-                    Task { @MainActor in model.createArchive() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(passwordsDiffer || (model.archiveFormat == "tar" && !model.createPassword.isEmpty))
-            }
-        }
-        .padding(22)
-        .frame(width: 440)
-    }
-
-    private var passwordsDiffer: Bool {
-        !model.createPassword.isEmpty && model.createPassword != model.confirmPassword
     }
 
     // MARK: - Main panel
@@ -309,6 +262,13 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if let progress = model.progress {
+                ProgressView(value: Double(progress), total: 100)
+                    .frame(width: 120)
+                Text("\(progress)%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
             if model.isBusy {
                 Button("Stop") { model.cancel() }
                     .controlSize(.small)

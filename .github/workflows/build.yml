@@ -49,6 +49,8 @@ jobs:
           for name in AppleSilicon Intel Universal; do
             app="$name/NRD7zip.app"
             plutil -lint "$app/Contents/Info.plist"
+            # Finder right-click > Services > "Add to Archive with NRD7zip…"
+            test "$(plutil -extract NSServices.0.NSMessage raw "$app/Contents/Info.plist")" = addToArchive
             codesign --verify --verbose "$app"
             echo "$name app: $(lipo -archs "$app/Contents/MacOS/NRD7zip"); engine: $(lipo -archs "$app/Contents/Resources/7zz")"
             otool -l "$app/Contents/MacOS/NRD7zip" | grep -A3 LC_BUILD_VERSION | grep minos
