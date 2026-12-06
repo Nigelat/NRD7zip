@@ -2,6 +2,13 @@ import AppKit
 import SwiftUI
 
 struct ContentView: View {
+    private enum ActiveSheet: String, Identifiable {
+        case createOptions
+        case archivePassword
+
+        var id: String { rawValue }
+    }
+
     @State private var selectedFiles: [URL] = []
     @State private var archiveURL: URL?
     @State private var archiveContents = ""
@@ -13,8 +20,7 @@ struct ContentView: View {
     @State private var passwordEntry = ""
     @State private var confirmPassword = ""
     @State private var encryptFileNames = false
-    @State private var showingCreateOptions = false
-    @State private var showingPasswordPrompt = false
+    @State private var activeSheet: ActiveSheet?
     @State private var pendingExtraction: URL?
 
     private let formats = ["7z", "zip", "tar"]
@@ -52,7 +58,11 @@ struct ContentView: View {
                 Button("Enter Archive Password…") {
                     errorMessage = nil
                     passwordEntry = ""
-                    showingPasswordPrompt = true
+                    // Wait for the alert to finish dismissing before presenting
+                    // the secure entry sheet; overlapping macOS presentations can crash.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        activeSheet = .archivePassword
+                    }
                 }
             }
             Button("OK", role: .cancel) { errorMessage = nil }
@@ -76,11 +86,13 @@ struct ContentView: View {
         } message: {
             Text("NRD7zip will extract the archive to a folder you choose. Files with matching names may be replaced.")
         }
-        .sheet(isPresented: $showingCreateOptions) {
-            createOptionsSheet
-        }
-        .sheet(isPresented: $showingPasswordPrompt) {
-            archivePasswordSheet
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .createOptions:
+                createOptionsSheet
+            case .archivePassword:
+                archivePasswordSheet
+            }
         }
     }
 
@@ -134,7 +146,7 @@ struct ContentView: View {
 
     private var createButton: some View {
         Button("Create…", systemImage: "archivebox") {
-            showingCreateOptions = true
+            activeSheet = .createOptions
         }
         .disabled(selectedFiles.isEmpty || isRunning)
         .help("Create an archive and choose password options")
@@ -146,7 +158,7 @@ struct ContentView: View {
                 .disabled(archiveURL == nil || isRunning)
             Button("Enter Archive Password…", systemImage: "key") {
                 passwordEntry = archivePassword
-                showingPasswordPrompt = true
+                activeSheet = .archivePassword
             }
             .disabled(archiveURL == nil || isRunning)
             Button("Extract…", systemImage: "arrow.down.doc") {
@@ -195,10 +207,10 @@ struct ContentView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Cancel") { showingCreateOptions = false }
+                Button("Cancel") { activeSheet = nil }
                     .keyboardShortcut(.cancelAction)
                 Button("Continue…") {
-                    showingCreateOptions = false
+                    activeSheet = nil
                     chooseArchiveDestination()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -221,12 +233,15 @@ struct ContentView: View {
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
-                Button("Cancel") { showingPasswordPrompt = false }
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel") {
+                    passwordEntry = ""
+                    activeSheet = nil
+                }
+                .keyboardShortcut(.cancelAction)
                 Button("Use Password") {
                     archivePassword = passwordEntry
                     passwordEntry = ""
-                    showingPasswordPrompt = false
+                    activeSheet = nil
                     listArchive()
                 }
                 .keyboardShortcut(.defaultAction)
