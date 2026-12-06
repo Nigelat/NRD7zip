@@ -46,6 +46,17 @@ open build/apps/Universal/NRD7zip.app
 | `build/apps/Intel/NRD7zip.app` | Intel Macs |
 | `build/apps/Universal/NRD7zip.app` | any Mac |
 
+### Using a copy downloaded from GitHub
+
+Every GitHub Actions run attaches the three apps as downloads (`NRD7zip-AppleSilicon`, `NRD7zip-Intel`, `NRD7zip-Universal`). They are not signed with an Apple Developer ID, so macOS quarantines them and they may bounce in the Dock without opening, even after "Open Anyway". Unzip the app, move it to your Downloads folder, and clear the quarantine before opening it:
+
+```sh
+xattr -cr ~/Downloads/NRD7zip.app
+open ~/Downloads/NRD7zip.app
+```
+
+Apps built on your own Mac with `make-app.sh` do not need this step. If an app still will not start, run `~/Downloads/NRD7zip.app/Contents/MacOS/NRD7zip` in Terminal to see its messages, and check `~/Library/Logs/NRD7zip.log`.
+
 The engine script likewise builds `build/engine/arm64/7zz`, `build/engine/x86_64/7zz` and `build/engine/universal/7zz`. GitHub Actions builds all three apps on every push and attaches them to the run as downloads.
 
 The Activity panel's first line shows the version and build (the git commit) and says "app bundle", so you can confirm which build is running.
