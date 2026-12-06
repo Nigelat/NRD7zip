@@ -37,6 +37,9 @@ struct AddToArchiveView: View {
         .frame(width: 770)
         .onChange(of: options.format) { newFormat in
             replaceExtension(with: newFormat.fileExtension)
+            if !newFormat.encryptionMethods.isEmpty, !newFormat.encryptionMethods.contains(options.encryption) {
+                options.encryption = newFormat.encryptionMethods[0]
+            }
         }
         .onChange(of: options.effectiveMethod) { method in
             if let size = options.dictionarySize, !(method?.dictionarySizes.contains(size) ?? false) {

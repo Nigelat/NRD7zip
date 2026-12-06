@@ -74,7 +74,16 @@ final class ArchiveOptionsTests: XCTestCase {
         let args = options.arguments(output: URL(fileURLWithPath: "/tmp/a.tar"), items: items)
         XCTAssertEqual(args, ["a", "-ttar", "-bsp1", "-bb0", "-spd", "/tmp/a.tar", "--", "/tmp/src/a.txt", "/tmp/src/dir"])
         XCTAssertFalse(options.canEncrypt)
+        XCTAssertFalse(options.canChooseEncryptionMethod)
         XCTAssertFalse(options.canChooseMethod)
+
+        // Encryption method is available before a password is typed, as on Windows.
+        var fresh = ArchiveOptions()
+        XCTAssertTrue(fresh.canChooseEncryptionMethod)
+        XCTAssertTrue(fresh.canEncryptNames)
+        fresh.format = .zip
+        XCTAssertTrue(fresh.canChooseEncryptionMethod)
+        XCTAssertFalse(fresh.canEncryptNames)
 
         // A method left over from another format falls back to the format's own.
         options.format = .zip

@@ -214,8 +214,10 @@ struct ArchiveOptions: Equatable, Codable {
     var canChooseThreads: Bool { format.supportsThreads && level > 0 }
     var canChooseMemory: Bool { format.compresses && level > 0 }
     var canEncrypt: Bool { format.supportsEncryption }
-    var canEncryptNames: Bool { format.supportsEncryptedNames && !password.isEmpty }
-    var canChooseEncryptionMethod: Bool { format.encryptionMethods.count > 1 && !password.isEmpty }
+    var canEncryptNames: Bool { format.supportsEncryptedNames }
+    // As in Windows 7-Zip: enabled for every format that can be encrypted, even
+    // before a password is typed (7z offers AES-256 only; zip also ZipCrypto).
+    var canChooseEncryptionMethod: Bool { format.supportsEncryption }
     var canChooseUpdateMode: Bool { format.supportsUpdateModes }
 
     /// Creating a self-extracting archive needs 7-Zip's SFX module, a Windows
