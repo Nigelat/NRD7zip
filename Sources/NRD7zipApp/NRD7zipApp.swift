@@ -16,6 +16,13 @@ struct NRD7zipApp: App {
         WindowGroup("NRD7zip \(AppInfo.version)") {
             ContentView()
         }
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About NRD7zip") {
+                    AboutWindowController.shared.show()
+                }
+            }
+        }
     }
 }
 
@@ -56,12 +63,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 enum AppActivation {
-    static func bringToFront() {
+    static func activate() {
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    static func bringToFront() {
+        activate()
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
     }
 }

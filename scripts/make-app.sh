@@ -12,10 +12,13 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APPS_DIR="${ROOT_DIR}/build/apps"
 ENGINE_DIR="${ROOT_DIR}/build/engine"
-VERSION="0.4.0"
+VERSION="0.5.0"
 MIN_MACOS="13.0"
 BUILD_ID="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)"
 # CFBundleVersion must be numbers separated by dots; use the commit count.
+# Build time for the About window, stored in UTC; the app shows it in Bogota time.
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+LOGO="${ROOT_DIR}/Resources/NRDLogo.png"
 BUNDLE_NUMBER="$(git -C "${ROOT_DIR}" rev-list --count HEAD 2>/dev/null || echo 1)"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -50,6 +53,10 @@ make_app() {
   cp "${binary}" "${app}/Contents/MacOS/NRD7zip"
   cp "${engine}" "${app}/Contents/Resources/7zz"
   chmod 755 "${app}/Contents/MacOS/NRD7zip" "${app}/Contents/Resources/7zz"
+  # Logo for the About window (the app falls back to its icon without it).
+  if [[ -f "${LOGO}" ]]; then
+    cp "${LOGO}" "${app}/Contents/Resources/NRDLogo.png"
+  fi
 
   local archs
   archs="$(lipo -archs "${app}/Contents/MacOS/NRD7zip")"
@@ -69,6 +76,9 @@ make_app() {
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUNDLE_NUMBER}</string>
   <key>NRDBuildID</key><string>${BUILD_ID} ${name}</string>
+  <key>NRDBuildFlavor</key><string>${name}</string>
+  <key>NRDBuildDate</key><string>${BUILD_DATE}</string>
+  <key>NSHumanReadableCopyright</key><string>© $(TZ=America/Bogota date +%Y) Nigel R. Durrant. All rights reserved.</string>
   <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>

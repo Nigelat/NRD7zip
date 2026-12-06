@@ -51,6 +51,9 @@ jobs:
             plutil -lint "$app/Contents/Info.plist"
             # Finder right-click > Services > "Add to Archive with NRD7zip…"
             test "$(plutil -extract NSServices.0.NSMessage raw "$app/Contents/Info.plist")" = addToArchive
+            # About window: build flavour and build time
+            test "$(plutil -extract NRDBuildFlavor raw "$app/Contents/Info.plist")" = "$name"
+            plutil -extract NRDBuildDate raw "$app/Contents/Info.plist"
             codesign --verify --verbose "$app"
             echo "$name app: $(lipo -archs "$app/Contents/MacOS/NRD7zip"); engine: $(lipo -archs "$app/Contents/Resources/7zz")"
             otool -l "$app/Contents/MacOS/NRD7zip" | grep -A3 LC_BUILD_VERSION | grep minos
