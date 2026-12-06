@@ -1,56 +1,46 @@
 # NRD7zip
 
-NRD7zip is the start of a native macOS app aiming to make 7-Zip's archive features approachable on Mac, with behavior as close to the Windows version as practical.
+NRD7zip is a native macOS desktop archive app built around the upstream 7-Zip command-line engine. The goal is to make common 7-Zip tasks feel at home on a Mac while remaining compatible with archives used by Windows 7-Zip.
 
-**Current status:** the SwiftUI app is a starter shell. Archive operations are not connected yet. This repository now includes a repeatable macOS build script for the upstream 7-Zip command-line engine (`7zz`), which is the first working foundation.
+## What works in this starter
 
-## Get started (on a Mac)
+- Choose files and folders and create `.7z`, `.zip`, or `.tar` archives.
+- Open an archive and list its contents.
+- Extract an archive to a folder you choose.
+- Test an archive for errors.
+- The app passes process arguments directly to `7zz`; it does not build shell command strings.
 
-1. Install Xcode from the Mac App Store, or install the command-line tools by opening Terminal and running:
+This is an early development build, not yet a full replacement for the Windows File Manager. Password entry, progress/cancel controls, drag-and-drop, Finder integration, polished overwrite handling, app packaging/signing, and cross-version compatibility testing remain to be done.
 
-   ```sh
-   xcode-select --install
-   ```
+## Build and run on macOS
 
-2. Clone this project and open its folder in Terminal:
+You need a Mac with Xcode Command Line Tools installed. If needed, open Terminal and run:
 
-   ```sh
-   git clone https://github.com/Nigelat/NRD7zip.git
-   cd NRD7zip
-   ```
+```sh
+xcode-select --install
+```
 
-3. Build the 7-Zip engine:
+Then download the project, build the 7-Zip engine, and start the app:
 
-   ```sh
-   ./scripts/build-7zip-macos.sh
-   ```
+```sh
+git clone https://github.com/Nigelat/NRD7zip.git
+cd NRD7zip
+./scripts/build-7zip-macos.sh
+swift run
+```
 
-   The first run downloads the pinned upstream source into the ignored `Vendor/7zip/` folder and builds for the Mac you are using (Apple Silicon or Intel). The resulting command-line program is `build/engine/7zz`.
+The first engine build fetches the pinned upstream source into the ignored `Vendor/7zip/` folder. The executable is produced at `build/engine/7zz`. The app looks for it there while developing. For a packaged app, place the executable in the app's Resources folder.
 
-4. Check that the program starts and shows its help:
+You can verify the engine separately with:
 
-   ```sh
-   ./build/engine/7zz -h
-   ```
+```sh
+./build/engine/7zz -h
+```
 
-   You can also use `make build-engine` for step 3. Run `make clean` to remove generated build output; it does not remove the downloaded source.
+## Safety note
 
-## What is and is not included yet
+Only extract archives you trust. Extraction may replace files with the same names in the destination folder; choose a new or empty folder when in doubt. Never open an archive from an untrusted source without considering the risks of malicious filenames or very large extracted data.
 
-- **Included:** a pinned source revision and build script for the upstream 7-Zip `7zz` command-line engine.
-- **Not included yet:** a connected graphical archive manager, Finder actions, app signing/distribution, or a tested compatibility matrix.
-- The first build is for the current Mac architecture. Universal Apple Silicon + Intel builds and CI checks are follow-up work.
+## Source
 
-The `7zz` engine is the right first step because the upstream project already provides a GCC/Clang makefile for its full command-line variant. This script uses that build rather than trying to port the Windows GUI directly. We can then build a native macOS interface around the engine and add familiar workflows: open/browse archives, extract, create, test, password-protect, and choose compression settings.
-
-## Next steps
-
-1. Build and smoke-test `7zz` on a Mac.
-2. Connect the app to the engine using a process wrapper that passes arguments safely, reports progress, supports cancellation, and presents errors clearly.
-3. Implement safe extraction and overwrite confirmation, then archive browsing and creation.
-4. Add drag-and-drop, Finder integration, format/password/compression options, and packaging.
-5. Test archives created by NRD7zip against Windows 7-Zip and vice versa.
-
-## Source and notices
-
-The engine source is fetched from [ip7z/7zip](https://github.com/ip7z/7zip) at revision `d3296e39e1f1f92c7b41c0c3848e65640428d42d`. The source checkout is intentionally downloaded locally instead of copied into this repository. Review and include the upstream license/notices as appropriate before distributing source or binaries.
+The 7-Zip engine is fetched from [ip7z/7zip](https://github.com/ip7z/7zip) at revision `d3296e39e1f1f92c7b41c0c3848e65640428d42d`. Keep the upstream notices with any distributed source or binary and review the project's licensing terms before redistribution.
