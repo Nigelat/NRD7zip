@@ -9,6 +9,10 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var isRunning = false
     @State private var archiveFormat = "7z"
+    @State private var archivePassword = ""
+    @State private var confirmPassword = ""
+    @State private var encryptFileNames = false
+    @State private var showingCreateOptions = false
     @State private var pendingExtraction: URL?
 
     private let formats = ["7z", "zip", "tar"]
@@ -18,15 +22,26 @@ struct ContentView: View {
             header
             toolbar
             Divider()
-            HStack(spacing: 0) {
-                fileList
-                Divider()
-                outputPanel
+            GeometryReader { geometry in
+                if geometry.size.width >= 760 {
+                    HStack(spacing: 0) {
+                        fileList
+                        Divider()
+                        outputPanel
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        fileList
+                        Divider()
+                        outputPanel
+                            .frame(height: 110)
+                    }
+                }
             }
             Divider()
             statusBar
         }
-        .frame(minWidth: 760, minHeight: 520)
+        .frame(minWidth: 520, minHeight: 400)
         .background(Color(nsColor: .windowBackgroundColor))
         .alert("NRD7zip", isPresented: Binding(
             get: { errorMessage != nil },
@@ -53,53 +68,129 @@ struct ContentView: View {
         } message: {
             Text("NRD7zip will extract the archive to a folder you choose. Files with matching names may be replaced.")
         }
+        .sheet(isPresented: $showingCreateOptions) {
+            createOptionsSheet
+        }
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Image(systemName: "archivebox.fill")
-                .font(.system(size: 34))
+                .font(.system(size: 30))
                 .foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("NRD7zip").font(.title2.bold())
                 Text("Create, browse, test, and extract archives")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            Spacer()
+            Spacer(minLength: 4)
             if isRunning { ProgressView().controlSize(.small) }
         }
-        .padding(18)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
-            Button("Add Files…", systemImage: "plus") { addFiles() }
-                .keyboardShortcut("o", modifiers: .command)
-            Button("Open Archive…", systemImage: "folder") { openArchive() }
-            Button("Create Archive…", systemImage: "archivebox") { createArchive() }
-                .disabled(selectedFiles.isEmpty || isRunning)
-            Menu("More", systemImage: "ellipsis.circle") {
-                Button("Extract…", systemImage: "arrow.down.doc") {
-                    guard let archiveURL else { openArchive(); return }
-                    pendingExtraction = archiveURL
-                }
-                .disabled(isRunning)
-                Button("Test Archive", systemImage: "checkmark.shield") { testArchive() }
-                    .disabled(archiveURL == nil || isRunning)
-                Button("Remove Selected Files", systemImage: "minus") { selectedFiles.removeAll() }
-                    .disabled(selectedFiles.isEmpty || isRunning)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Button("Add Files…", systemImage: "plus") { addFiles() }
+                    .keyboardShortcut("o", modifiers: .command)
+                Button("Open Archive…", systemImage: "folder") { openArchive() }
+                createButton
+                archiveActionsMenu
+                Spacer(minLength: 4)
+                formatPicker
             }
-            Spacer()
-            Picker("Format", selection: $archiveFormat) {
-                ForEach(formats, id: \.self) { Text($0.uppercased()).tag($0) }
+            HStack(spacing: 8) {
+                Button("Add", systemImage: "plus") { addFiles() }
+                    .help("Add files or folders")
+                Button("Open", systemImage: "folder") { openArchive() }
+                    .help("Open an archive")
+                createButton
+                archiveActionsMenu
+                Spacer(minLength: 2)
+                formatPicker
             }
-            .frame(width: 120)
-            .help("Format used when creating a new archive")
         }
         .buttonStyle(.bordered)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var createButton: some View {
+        Button("Create…", systemImage: "archivebox") {
+            showingCreateOptions = true
+        }
+        .disabled(selectedFiles.isEmpty || isRunning)
+        .help("Create an archive and choose password options")
+    }
+
+    private var archiveActionsMenu: some View {
+        Menu("More", systemImage: "ellipsis.circle") {
+            Button("List Contents", systemImage: "list.bullet") { listArchive() }
+                .disabled(archiveURL == nil || isRunning)
+            Button("Extract…", systemImage: "arrow.down.doc") {
+                guard let archiveURL else { openArchive(); return }
+                pendingExtraction = archiveURL
+            }
+            .disabled(isRunning)
+            Button("Test Archive", systemImage: "checkmark.shield") { testArchive() }
+                .disabled(archiveURL == nil || isRunning)
+            Button("Remove Selected Files", systemImage: "minus") { selectedFiles.removeAll() }
+                .disabled(selectedFiles.isEmpty || isRunning)
+        }
+    }
+
+    private var formatPicker: some View {
+        Picker("Format", selection: $archiveFormat) {
+            ForEach(formats, id: \.self) { Text($0.uppercased()).tag($0) }
+        }
+        .frame(width: 105)
+        .help("Format used when creating a new archive")
+    }
+
+    private var createOptionsSheet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Create Archive")
+                .font(.title2.bold())
+            Form {
+                Picker("Archive format", selection: $archiveFormat) {
+                    ForEach(formats, id: \.self) { Text($0.uppercased()).tag($0) }
+                }
+                SecureField("Password (optional)", text: $archivePassword)
+                SecureField("Confirm password", text: $confirmPassword)
+                if archiveFormat == "7z" {
+                    Toggle("Encrypt file names", isOn: $encryptFileNames)
+                        .disabled(archivePassword.isEmpty)
+                }
+            }
+            if !archivePassword.isEmpty && archivePassword != confirmPassword {
+                Label("Passwords do not match.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            Text("A password protects archive contents. File-name encryption is available for 7z archives only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { showingCreateOptions = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Continue…") {
+                    showingCreateOptions = false
+                    chooseArchiveDestination()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!archivePassword.isEmpty && archivePassword != confirmPassword)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
     }
 
     private var fileList: some View {
@@ -121,15 +212,14 @@ struct ContentView: View {
                     Image(systemName: "doc.zipper")
                         .font(.system(size: 34))
                         .foregroundStyle(.secondary)
-                    Text("Nothing selected")
-                        .font(.headline)
+                    Text("Nothing selected").font(.headline)
                     Text("Add files or folders, or open an archive to browse it.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(24)
+                .padding(20)
             } else if archiveURL != nil {
                 ScrollView {
                     Text(archiveContents.isEmpty ? "Choose “List Contents” from More to view archive entries." : archiveContents)
@@ -138,9 +228,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                 }
-                .contextMenu {
-                    Button("List Contents") { listArchive() }
-                }
+                .contextMenu { Button("List Contents") { listArchive() } }
             } else {
                 List {
                     ForEach(selectedFiles, id: \.path) { file in
@@ -153,24 +241,24 @@ struct ContentView: View {
                 .listStyle(.inset)
             }
         }
-        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var outputPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Activity").font(.headline)
             ScrollView {
                 Text(statusMessage)
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+                    .padding(8)
             }
             .background(Color(nsColor: .textBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .padding(12)
-        .frame(width: 270)
+        .padding(10)
+        .frame(width: 250)
         .frame(maxHeight: .infinity)
     }
 
@@ -185,8 +273,8 @@ struct ContentView: View {
             Spacer()
             if let archiveURL { Text(archiveURL.lastPathComponent).font(.caption).lineLimit(1) }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
     }
 
     private func addFiles() {
@@ -201,7 +289,7 @@ struct ContentView: View {
         selectedFiles.append(contentsOf: newFiles)
         archiveURL = nil
         archiveContents = ""
-        statusMessage = "Added \(newFiles.count) item(s). Choose Create Archive to continue."
+        statusMessage = "Added \(newFiles.count) item(s). Choose Create to continue."
     }
 
     private func openArchive() {
@@ -218,8 +306,7 @@ struct ContentView: View {
         listArchive()
     }
 
-    private func createArchive() {
-        guard !selectedFiles.isEmpty else { return }
+    private func chooseArchiveDestination() {
         let panel = NSSavePanel()
         panel.title = "Create an archive"
         panel.nameFieldStringValue = "Archive.\(archiveFormat)"
@@ -229,11 +316,19 @@ struct ContentView: View {
         let outputURL = destination.pathExtension.lowercased() == archiveFormat
             ? destination
             : destination.appendingPathExtension(archiveFormat)
-        let inputs = selectedFiles.map(\.path)
-        runOperation("Creating \(outputURL.lastPathComponent)…", arguments: ["a", "-t\(archiveFormat)", outputURL.path] + inputs) { output in
+        var arguments = ["a", "-t\(archiveFormat)", outputURL.path]
+        if !archivePassword.isEmpty {
+            arguments.append("-p\(archivePassword)")
+            if archiveFormat == "7z" && encryptFileNames {
+                arguments.append("-mhe=on")
+            }
+        }
+        arguments.append(contentsOf: selectedFiles.map(\.path))
+        runOperation("Creating \(outputURL.lastPathComponent)…", arguments: arguments) { output in
             archiveURL = outputURL
             archiveContents = ""
             statusMessage = output.isEmpty ? "Created \(outputURL.path)" : output
+            clearPassword()
         }
     }
 
@@ -265,6 +360,12 @@ struct ContentView: View {
         }
     }
 
+    private func clearPassword() {
+        archivePassword = ""
+        confirmPassword = ""
+        encryptFileNames = false
+    }
+
     private func runOperation(
         _ message: String,
         arguments: [String],
@@ -280,6 +381,7 @@ struct ContentView: View {
             } catch {
                 errorMessage = error.localizedDescription
                 statusMessage = "Operation failed. See the error message."
+                clearPassword()
             }
             isRunning = false
         }
