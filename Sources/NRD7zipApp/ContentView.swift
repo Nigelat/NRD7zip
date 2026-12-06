@@ -1,29 +1,10 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 struct ContentView: View {
-    private enum ActiveSheet: String, Identifiable {
-        case createOptions
-        case archivePassword
-
-        var id: String { rawValue }
-    }
-
-    @State private var selectedFiles: [URL] = []
-    @State private var archiveURL: URL?
-    @State private var archiveContents = ""
-    @State private var statusMessage = "Choose files to create an archive, or open an existing archive."
-    @State private var errorMessage: String?
-    @State private var isRunning = false
-    @State private var archiveFormat = "7z"
-    @State private var archivePassword = ""
-    @State private var passwordEntry = ""
-    @State private var confirmPassword = ""
-    @State private var encryptFileNames = false
-    @State private var activeSheet: ActiveSheet?
-    @State private var pendingExtraction: URL?
-
-    private let formats = ["7z", "zip", "tar"]
+    @StateObject private var model = ArchiveModel()
+    @State private var showingCreateOptions = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,13 +14,13 @@ struct ContentView: View {
             GeometryReader { geometry in
                 if geometry.size.width >= 760 {
                     HStack(spacing: 0) {
-                        fileList
+                        mainPanel
                         Divider()
-                        outputPanel
+                        outputPanel.frame(width: 250)
                     }
                 } else {
                     VStack(spacing: 0) {
-                        fileList
+                        mainPanel
                         Divider()
                         outputPanel.frame(height: 110)
                     }
@@ -48,53 +29,14 @@ struct ContentView: View {
             Divider()
             statusBar
         }
-        .frame(minWidth: 520, minHeight: 400)
+        .frame(minWidth: 560, minHeight: 420)
         .background(Color(nsColor: .windowBackgroundColor))
-        .alert("NRD7zip", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            if archiveURL != nil {
-                Button("Enter Archive Password…") {
-                    errorMessage = nil
-                    passwordEntry = ""
-                    // Wait for the alert to finish dismissing before presenting
-                    // the secure entry sheet; overlapping macOS presentations can crash.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        activeSheet = .archivePassword
-                    }
-                }
-            }
-            Button("OK", role: .cancel) { errorMessage = nil }
-        } message: {
-            Text(errorMessage ?? "An unexpected error occurred.")
-        }
-        .confirmationDialog(
-            "Extract this archive?",
-            isPresented: Binding(
-                get: { pendingExtraction != nil },
-                set: { if !$0 { pendingExtraction = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Choose Destination…") {
-                guard let archive = pendingExtraction else { return }
-                pendingExtraction = nil
-                extract(archive)
-            }
-            Button("Cancel", role: .cancel) { pendingExtraction = nil }
-        } message: {
-            Text("NRD7zip will extract the archive to a folder you choose. Files with matching names may be replaced.")
-        }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-            case .createOptions:
-                createOptionsSheet
-            case .archivePassword:
-                archivePasswordSheet
-            }
+        .sheet(isPresented: $showingCreateOptions) {
+            createOptionsSheet
         }
     }
+
+    // MARK: - Header and toolbar
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -110,7 +52,7 @@ struct ContentView: View {
                     .minimumScaleFactor(0.8)
             }
             Spacer(minLength: 4)
-            if isRunning { ProgressView().controlSize(.small) }
+            if model.isBusy { ProgressView().controlSize(.small) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -120,19 +62,21 @@ struct ContentView: View {
     private var toolbar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Button("Add Files…", systemImage: "plus") { addFiles() }
+                Button("Add Files…", systemImage: "plus") { model.addFiles() }
+                Button("Open Archive…", systemImage: "folder") { model.openArchive() }
                     .keyboardShortcut("o", modifiers: .command)
-                Button("Open Archive…", systemImage: "folder") { openArchive() }
+                extractButton(compact: false)
                 createButton
                 archiveActionsMenu
                 Spacer(minLength: 4)
                 formatPicker
             }
             HStack(spacing: 8) {
-                Button("Add", systemImage: "plus") { addFiles() }
+                Button("Add", systemImage: "plus") { model.addFiles() }
                     .help("Add files or folders")
-                Button("Open", systemImage: "folder") { openArchive() }
+                Button("Open", systemImage: "folder") { model.openArchive() }
                     .help("Open an archive")
+                extractButton(compact: true)
                 createButton
                 archiveActionsMenu
                 Spacer(minLength: 2)
@@ -140,174 +84,209 @@ struct ContentView: View {
             }
         }
         .buttonStyle(.bordered)
+        .disabled(model.isBusy)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
 
+    private func extractButton(compact: Bool) -> some View {
+        let hasSelection = !model.selection.isEmpty
+        let title = compact ? "Extract" : (hasSelection ? "Extract Selected…" : "Extract All…")
+        return Button {
+            model.extract(onlySelection: hasSelection)
+        } label: {
+            Label(title, systemImage: "arrow.down.doc")
+        }
+        .disabled(!model.hasArchive)
+        .help(hasSelection ? "Extract the selected items to a folder" : "Extract the whole archive to a folder")
+    }
+
     private var createButton: some View {
         Button("Create…", systemImage: "archivebox") {
-            activeSheet = .createOptions
+            showingCreateOptions = true
         }
-        .disabled(selectedFiles.isEmpty || isRunning)
+        .disabled(model.selectedFiles.isEmpty)
         .help("Create an archive and choose password options")
     }
 
     private var archiveActionsMenu: some View {
-        Menu("More", systemImage: "ellipsis.circle") {
-            Button("List Contents", systemImage: "list.bullet") { listArchive() }
-                .disabled(archiveURL == nil || isRunning)
-            Button("Enter Archive Password…", systemImage: "key") {
-                passwordEntry = archivePassword
-                activeSheet = .archivePassword
-            }
-            .disabled(archiveURL == nil || isRunning)
-            Button("Extract…", systemImage: "arrow.down.doc") {
-                guard let archiveURL else { openArchive(); return }
-                pendingExtraction = archiveURL
-            }
-            .disabled(isRunning)
-            Button("Test Archive", systemImage: "checkmark.shield") { testArchive() }
-                .disabled(archiveURL == nil || isRunning)
-            Button("Remove Selected Files", systemImage: "minus") { selectedFiles.removeAll() }
-                .disabled(selectedFiles.isEmpty || isRunning)
+        Menu {
+            Button("Extract Selected…", systemImage: "arrow.down.doc") { model.extract(onlySelection: true) }
+                .disabled(!model.hasArchive || model.selection.isEmpty)
+            Button("Extract All…", systemImage: "arrow.down.doc.fill") { model.extract(onlySelection: false) }
+                .disabled(!model.hasArchive)
+            Divider()
+            Button("Reload Contents", systemImage: "arrow.clockwise") { model.reload() }
+                .disabled(!model.hasArchive)
+            Button("Enter Archive Password…", systemImage: "key") { model.enterPassword() }
+                .disabled(!model.hasArchive)
+            Button("Test Archive", systemImage: "checkmark.shield") { model.testArchive() }
+                .disabled(!model.hasArchive)
+            Divider()
+            Button("Clear Files to Archive", systemImage: "minus") { model.removeAllFiles() }
+                .disabled(model.selectedFiles.isEmpty)
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
         }
     }
 
     private var formatPicker: some View {
-        Picker("Format", selection: $archiveFormat) {
-            ForEach(formats, id: \.self) { Text($0.uppercased()).tag($0) }
+        Picker("Format", selection: $model.archiveFormat) {
+            ForEach(ArchiveModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
         }
         .frame(width: 105)
         .help("Format used when creating a new archive")
     }
+
+    // MARK: - Create sheet
 
     private var createOptionsSheet: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Create Archive")
                 .font(.title2.bold())
             Form {
-                Picker("Archive format", selection: $archiveFormat) {
-                    ForEach(formats, id: \.self) { Text($0.uppercased()).tag($0) }
+                Picker("Archive format", selection: $model.archiveFormat) {
+                    ForEach(ArchiveModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
                 }
-                SecureField("Password (optional)", text: $archivePassword)
-                SecureField("Confirm password", text: $confirmPassword)
-                if archiveFormat == "7z" {
-                    Toggle("Encrypt file names", isOn: $encryptFileNames)
-                        .disabled(archivePassword.isEmpty)
+                SecureField("Password (optional)", text: $model.createPassword)
+                SecureField("Confirm password", text: $model.confirmPassword)
+                if model.archiveFormat == "7z" {
+                    Toggle("Encrypt file names", isOn: $model.encryptFileNames)
+                        .disabled(model.createPassword.isEmpty)
                 }
             }
-            if !archivePassword.isEmpty && archivePassword != confirmPassword {
+            if passwordsDiffer {
                 Label("Passwords do not match.", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            Text("A password protects archive contents. File-name encryption is available for 7z archives only.")
+            Text("A password protects archive contents. File-name encryption is available for 7z archives only. TAR archives cannot be encrypted.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Cancel") { activeSheet = nil }
+                Button("Cancel") { showingCreateOptions = false }
                     .keyboardShortcut(.cancelAction)
                 Button("Continue…") {
-                    activeSheet = nil
-                    chooseArchiveDestination()
+                    showingCreateOptions = false
+                    // Start on the next main-actor turn so the SwiftUI sheet has begun
+                    // closing; AppKit queues the save panel behind it if needed.
+                    Task { @MainActor in model.createArchive() }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!archivePassword.isEmpty && archivePassword != confirmPassword)
+                .disabled(passwordsDiffer || (model.archiveFormat == "tar" && !model.createPassword.isEmpty))
             }
         }
         .padding(22)
         .frame(width: 440)
     }
 
-    private var archivePasswordSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Password-Protected Archive")
-                .font(.title2.bold())
-            Text("Enter the archive password to list, test, or extract its contents. The password is kept only while the app is open.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            SecureField("Archive password", text: $passwordEntry)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Spacer()
-                Button("Cancel") {
-                    passwordEntry = ""
-                    activeSheet = nil
-                }
-                .keyboardShortcut(.cancelAction)
-                Button("Use Password") {
-                    archivePassword = passwordEntry
-                    passwordEntry = ""
-                    activeSheet = nil
-                    listArchive()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(passwordEntry.isEmpty)
-            }
-        }
-        .padding(22)
-        .frame(width: 420)
+    private var passwordsDiffer: Bool {
+        !model.createPassword.isEmpty && model.createPassword != model.confirmPassword
     }
 
-    private var fileList: some View {
+    // MARK: - Main panel
+
+    @ViewBuilder
+    private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(archiveURL == nil ? "Files to archive" : "Current archive")
+                Text(model.hasArchive ? "Archive contents" : "Files to archive")
                     .font(.headline)
+                if model.isEncrypted {
+                    Image(systemName: "lock.fill")
+                        .foregroundStyle(.secondary)
+                        .help("Password-protected archive")
+                }
                 Spacer()
-                if !selectedFiles.isEmpty {
-                    Text("\(selectedFiles.count) selected")
+                if model.hasArchive && !model.entries.isEmpty {
+                    Text(model.selection.isEmpty
+                         ? "\(model.entries.count) items"
+                         : "\(model.selection.count) of \(model.entries.count) selected")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if !model.selectedFiles.isEmpty {
+                    Text("\(model.selectedFiles.count) selected")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(12)
 
-            if archiveURL == nil && selectedFiles.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "doc.zipper")
-                        .font(.system(size: 34))
-                        .foregroundStyle(.secondary)
-                    Text("Nothing selected").font(.headline)
-                    Text("Add files or folders, or open an archive to browse it.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(20)
-            } else if archiveURL != nil {
-                ScrollView {
-                    Text(archiveContents.isEmpty ? "Choose “List Contents” from More to view archive entries." : archiveContents)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                }
-                .contextMenu { Button("List Contents") { listArchive() } }
+            if model.hasArchive {
+                archiveTable
+            } else if model.selectedFiles.isEmpty {
+                emptyState
             } else {
-                List {
-                    ForEach(selectedFiles, id: \.path) { file in
-                        Label(file.lastPathComponent, systemImage: isDirectory(file) ? "folder" : "doc")
-                            .lineLimit(1)
-                            .help(file.path)
-                    }
-                    .onDelete { selectedFiles.remove(atOffsets: $0) }
-                }
-                .listStyle(.inset)
+                filesToArchiveList
             }
         }
         .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var archiveTable: some View {
+        Table(model.entries, selection: $model.selection) {
+            TableColumn("Name") { entry in
+                Label {
+                    Text(entry.path).lineLimit(1).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: entry.isFolder ? "folder" : "doc")
+                }
+                .help(entry.path)
+            }
+            TableColumn("Size") { entry in
+                Text(entry.displaySize)
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 60, ideal: 80, max: 120)
+            TableColumn("Modified", value: \.modified)
+                .width(min: 100, ideal: 130, max: 170)
+            TableColumn("") { entry in
+                if entry.isEncrypted {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                }
+            }
+            .width(18)
+        }
+        .disabled(model.isBusy)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "doc.zipper")
+                .font(.system(size: 34))
+                .foregroundStyle(.secondary)
+            Text("Nothing selected").font(.headline)
+            Text("Add files or folders, or open an archive to browse it.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(20)
+    }
+
+    private var filesToArchiveList: some View {
+        List {
+            ForEach(model.selectedFiles, id: \.path) { file in
+                Label(file.lastPathComponent, systemImage: isDirectory(file) ? "folder" : "doc")
+                    .lineLimit(1)
+                    .help(file.path)
+            }
+            .onDelete { model.selectedFiles.remove(atOffsets: $0) }
+        }
+        .listStyle(.inset)
+    }
+
+    // MARK: - Activity and status
+
     private var outputPanel: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Activity").font(.headline)
             ScrollView {
-                Text(statusMessage)
+                Text(model.log)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,147 +296,31 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .padding(10)
-        .frame(width: 250)
         .frame(maxHeight: .infinity)
     }
 
     private var statusBar: some View {
         HStack {
             Circle()
-                .fill(isRunning ? Color.orange : Color.green)
+                .fill(model.isBusy ? Color.orange : Color.green)
                 .frame(width: 8, height: 8)
-            Text(isRunning ? "Working…" : "Ready")
+            Text(model.busyMessage ?? "Ready")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if model.isBusy {
+                Button("Stop") { model.cancel() }
+                    .controlSize(.small)
+                    .keyboardShortcut(".", modifiers: .command)
+            }
             Spacer()
-            if let archiveURL { Text(archiveURL.lastPathComponent).font(.caption).lineLimit(1) }
+            if let archiveURL = model.archiveURL {
+                Text(archiveURL.lastPathComponent).font(.caption).lineLimit(1)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-    }
-
-    private func addFiles() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose files or folders to archive"
-        panel.prompt = "Add"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
-        let newFiles = panel.urls.filter { !selectedFiles.contains($0) }
-        selectedFiles.append(contentsOf: newFiles)
-        archiveURL = nil
-        archiveContents = ""
-        archivePassword = ""
-        statusMessage = "Added \(newFiles.count) item(s). Choose Create to continue."
-    }
-
-    private func openArchive() {
-        let panel = NSOpenPanel()
-        panel.title = "Open an archive"
-        panel.prompt = "Open"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        archiveURL = url
-        archiveContents = ""
-        selectedFiles = []
-        archivePassword = ""
-        listArchive()
-    }
-
-    private func chooseArchiveDestination() {
-        let panel = NSSavePanel()
-        panel.title = "Create an archive"
-        panel.nameFieldStringValue = "Archive.\(archiveFormat)"
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        let outputURL = destination.pathExtension.lowercased() == archiveFormat
-            ? destination
-            : destination.appendingPathExtension(archiveFormat)
-        var arguments = ["a", "-t\(archiveFormat)", outputURL.path]
-        if !archivePassword.isEmpty {
-            arguments.append("-p\(archivePassword)")
-            if archiveFormat == "7z" && encryptFileNames {
-                arguments.append("-mhe=on")
-            }
-        }
-        arguments.append(contentsOf: selectedFiles.map(\.path))
-        runOperation("Creating \(outputURL.lastPathComponent)…", arguments: arguments) { output in
-            archiveURL = outputURL
-            archiveContents = ""
-            statusMessage = output.isEmpty ? "Created \(outputURL.path)" : output
-            clearCreatePassword()
-        }
-    }
-
-    private func listArchive() {
-        guard let archiveURL else { return }
-        var arguments = ["l", "-slt"]
-        arguments.append(contentsOf: passwordArguments)
-        arguments.append(archiveURL.path)
-        runOperation("Reading \(archiveURL.lastPathComponent)…", arguments: arguments) { output in
-            archiveContents = output.isEmpty ? "The archive contains no entries." : output
-            statusMessage = "Archive contents loaded."
-        }
-    }
-
-    private func extract(_ archive: URL) {
-        let panel = NSOpenPanel()
-        panel.title = "Choose where to extract files"
-        panel.prompt = "Extract Here"
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        var arguments = ["x"]
-        arguments.append(contentsOf: passwordArguments)
-        arguments.append(contentsOf: [archive.path, "-o\(destination.path)", "-y"])
-        runOperation("Extracting to \(destination.path)…", arguments: arguments) { output in
-            statusMessage = output.isEmpty ? "Extraction finished in \(destination.path)" : output
-        }
-    }
-
-    private func testArchive() {
-        guard let archiveURL else { return }
-        var arguments = ["t"]
-        arguments.append(contentsOf: passwordArguments)
-        arguments.append(archiveURL.path)
-        runOperation("Testing \(archiveURL.lastPathComponent)…", arguments: arguments) { output in
-            statusMessage = output.isEmpty ? "Archive test passed." : output
-        }
-    }
-
-    private var passwordArguments: [String] {
-        archivePassword.isEmpty ? [] : ["-p\(archivePassword)"]
-    }
-
-    private func clearCreatePassword() {
-        archivePassword = ""
-        confirmPassword = ""
-        encryptFileNames = false
-    }
-
-    private func runOperation(
-        _ message: String,
-        arguments: [String],
-        onSuccess: @escaping (String) -> Void
-    ) {
-        guard !isRunning else { return }
-        isRunning = true
-        statusMessage = message
-        Task {
-            do {
-                let output = try await SevenZipEngine.run(arguments)
-                onSuccess(output)
-            } catch {
-                errorMessage = error.localizedDescription
-                statusMessage = "Operation failed. See the error message."
-            }
-            isRunning = false
-        }
     }
 
     private func isDirectory(_ url: URL) -> Bool {
