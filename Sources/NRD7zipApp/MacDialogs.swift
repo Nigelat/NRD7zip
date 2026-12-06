@@ -109,16 +109,27 @@ enum MacDialogs {
     // MARK: - Presentation
 
     private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        // Keystrokes only reach our fields while NRD7zip is the active app.
+        NSApp.activate(ignoringOtherApps: true)
         guard let window else { return alert.runModal() }
+        window.makeKeyAndOrderFront(nil)
         return await withCheckedContinuation { continuation in
             alert.beginSheetModal(for: window) { response in
                 continuation.resume(returning: response)
             }
-            // NSAlert re-lays out its window when shown; focus the field afterwards.
-            if let field = alert.accessoryView {
-                alert.window.makeFirstResponder(field)
+            focusAccessoryField(of: alert)
+            // The sheet finishes attaching on the next run-loop turn; focus again
+            // then, in case AppKit reset the first responder while laying it out.
+            DispatchQueue.main.async {
+                focusAccessoryField(of: alert)
             }
         }
+    }
+
+    private static func focusAccessoryField(of alert: NSAlert) {
+        guard let field = alert.accessoryView else { return }
+        alert.window.makeKey()
+        alert.window.makeFirstResponder(field)
     }
 
     private static func present(_ panel: NSSavePanel) async -> NSApplication.ModalResponse {
