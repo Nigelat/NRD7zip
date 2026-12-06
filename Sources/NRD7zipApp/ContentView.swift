@@ -117,12 +117,19 @@ struct ContentView: View {
             .padding(12)
 
             if archiveURL == nil && selectedFiles.isEmpty {
-                ContentUnavailableView(
-                    "Nothing selected",
-                    systemImage: "doc.zipper",
-                    description: Text("Add files or folders, or open an archive to browse it.")
-                )
+                VStack(spacing: 10) {
+                    Image(systemName: "doc.zipper")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.secondary)
+                    Text("Nothing selected")
+                        .font(.headline)
+                    Text("Add files or folders, or open an archive to browse it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
             } else if archiveURL != nil {
                 ScrollView {
                     Text(archiveContents.isEmpty ? "Choose “List Contents” from More to view archive entries." : archiveContents)
@@ -163,7 +170,8 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .padding(12)
-        .frame(width: 270, maxHeight: .infinity)
+        .frame(width: 270)
+        .frame(maxHeight: .infinity)
     }
 
     private var statusBar: some View {
