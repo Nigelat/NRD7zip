@@ -76,11 +76,14 @@ struct ArchiveOptions: Equatable, Codable {
             let kb: Int64 = 1 << 10, mb: Int64 = 1 << 20
             switch self {
             case .lzma, .lzma2:
-                return [64 * kb, 256 * kb] + [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536].map { $0 * mb }
+                let megabytes: [Int64] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536]
+                return [64 * kb, 256 * kb] + megabytes.map { $0 * mb }
             case .ppmd:
-                return [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024].map { $0 * mb }
+                let megabytes: [Int64] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024]
+                return megabytes.map { $0 * mb }
             case .bzip2:
-                return [100, 200, 300, 400, 500, 600, 700, 800, 900].map { $0 * 1000 }
+                let hundreds: [Int64] = [100, 200, 300, 400, 500, 600, 700, 800, 900]
+                return hundreds.map { $0 * 1000 }
             case .deflate, .deflate64:
                 return []
             }
@@ -150,8 +153,15 @@ struct ArchiveOptions: Equatable, Codable {
     ]
 
     /// Solid block sizes offered, in bytes. 0 means non-solid; -1 means one solid block.
-    static let solidBlockSizes: [Int64] = [0] + [1, 2, 4, 8, 16, 32, 64, 128, 256, 512].map { Int64($0) << 20 }
-        + [1, 2, 4, 8, 16, 32, 64].map { Int64($0) << 30 } + [-1]
+    static let solidBlockSizes: [Int64] = {
+        let megabytes: [Int64] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]
+        let gigabytes: [Int64] = [1, 2, 4, 8, 16, 32, 64]
+        var sizes: [Int64] = [0]
+        sizes.append(contentsOf: megabytes.map { $0 << 20 })
+        sizes.append(contentsOf: gigabytes.map { $0 << 30 })
+        sizes.append(-1)
+        return sizes
+    }()
 
     static let memoryPercents = [10, 20, 30, 40, 50, 60, 70, 75, 80, 90, 100]
 
