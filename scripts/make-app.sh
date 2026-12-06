@@ -19,6 +19,7 @@ BUILD_ID="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo dev)
 # Build time for the About window, stored in UTC; the app shows it in Bogota time.
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LOGO="${ROOT_DIR}/Resources/NRDLogo.png"
+MARK="${ROOT_DIR}/Resources/NRDMark.svg"
 BUNDLE_NUMBER="$(git -C "${ROOT_DIR}" rev-list --count HEAD 2>/dev/null || echo 1)"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -56,6 +57,9 @@ make_app() {
   # Logo for the About window (the app falls back to its icon without it).
   if [[ -f "${LOGO}" ]]; then
     cp "${LOGO}" "${app}/Contents/Resources/NRDLogo.png"
+  fi
+  if [[ -f "${MARK}" ]]; then
+    cp "${MARK}" "${app}/Contents/Resources/NRDMark.svg"
   fi
 
   local archs

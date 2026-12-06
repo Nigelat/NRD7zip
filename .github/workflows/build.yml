@@ -55,6 +55,7 @@ jobs:
             test "$(plutil -extract NRDBuildFlavor raw "$app/Contents/Info.plist")" = "$name"
             plutil -extract NRDBuildDate raw "$app/Contents/Info.plist"
             test -f "$app/Contents/Resources/NRDLogo.png"
+            test -f "$app/Contents/Resources/NRDMark.svg"
             codesign --verify --verbose "$app"
             echo "$name app: $(lipo -archs "$app/Contents/MacOS/NRD7zip"); engine: $(lipo -archs "$app/Contents/Resources/7zz")"
             otool -l "$app/Contents/MacOS/NRD7zip" | grep -A3 LC_BUILD_VERSION | grep minos

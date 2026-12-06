@@ -13,6 +13,9 @@ enum AboutInfo {
 
     /// Logo file that scripts/make-app.sh copies into Contents/Resources.
     static let logoResourceName = "NRDLogo"
+    /// Small red NRD wordmark shown beside the OK button. macOS reads SVG
+    /// images from version 14; on macOS 13 the mark is simply left out.
+    static let markResourceName = "NRDMark"
 
     static var bogota: TimeZone { TimeZone(identifier: "America/Bogota") ?? TimeZone(secondsFromGMT: -5 * 3600)! }
 
@@ -71,6 +74,12 @@ enum AboutInfo {
         }
         return NSApp.applicationIconImage ?? NSImage()
     }
+
+    static var mark: NSImage? {
+        guard let url = Bundle.main.url(forResource: markResourceName, withExtension: "svg"),
+              let image = NSImage(contentsOf: url), image.isValid else { return nil }
+        return image
+    }
 }
 
 struct AboutView: View {
@@ -123,6 +132,13 @@ struct AboutView: View {
                 .padding(.top, 12)
 
             HStack {
+                if let mark = AboutInfo.mark {
+                    Image(nsImage: mark)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(height: 28)
+                        .accessibilityLabel("NRD")
+                }
                 Spacer()
                 Button("OK", action: close)
                     .keyboardShortcut(.defaultAction)
