@@ -10,9 +10,11 @@ struct ContentView: View {
     @State private var isRunning = false
     @State private var archiveFormat = "7z"
     @State private var archivePassword = ""
+    @State private var passwordEntry = ""
     @State private var confirmPassword = ""
     @State private var encryptFileNames = false
     @State private var showingCreateOptions = false
+    @State private var showingPasswordPrompt = false
     @State private var pendingExtraction: URL?
 
     private let formats = ["7z", "zip", "tar"]
@@ -33,8 +35,7 @@ struct ContentView: View {
                     VStack(spacing: 0) {
                         fileList
                         Divider()
-                        outputPanel
-                            .frame(height: 110)
+                        outputPanel.frame(height: 110)
                     }
                 }
             }
@@ -47,6 +48,13 @@ struct ContentView: View {
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
+            if archiveURL != nil {
+                Button("Enter Archive Password…") {
+                    errorMessage = nil
+                    passwordEntry = ""
+                    showingPasswordPrompt = true
+                }
+            }
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "An unexpected error occurred.")
@@ -70,6 +78,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingCreateOptions) {
             createOptionsSheet
+        }
+        .sheet(isPresented: $showingPasswordPrompt) {
+            archivePasswordSheet
         }
     }
 
@@ -133,6 +144,11 @@ struct ContentView: View {
         Menu("More", systemImage: "ellipsis.circle") {
             Button("List Contents", systemImage: "list.bullet") { listArchive() }
                 .disabled(archiveURL == nil || isRunning)
+            Button("Enter Archive Password…", systemImage: "key") {
+                passwordEntry = archivePassword
+                showingPasswordPrompt = true
+            }
+            .disabled(archiveURL == nil || isRunning)
             Button("Extract…", systemImage: "arrow.down.doc") {
                 guard let archiveURL else { openArchive(); return }
                 pendingExtraction = archiveURL
@@ -191,6 +207,34 @@ struct ContentView: View {
         }
         .padding(22)
         .frame(width: 440)
+    }
+
+    private var archivePasswordSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Password-Protected Archive")
+                .font(.title2.bold())
+            Text("Enter the archive password to list, test, or extract its contents. The password is kept only while the app is open.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            SecureField("Archive password", text: $passwordEntry)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("Cancel") { showingPasswordPrompt = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Use Password") {
+                    archivePassword = passwordEntry
+                    passwordEntry = ""
+                    showingPasswordPrompt = false
+                    listArchive()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(passwordEntry.isEmpty)
+            }
+        }
+        .padding(22)
+        .frame(width: 420)
     }
 
     private var fileList: some View {
@@ -289,6 +333,7 @@ struct ContentView: View {
         selectedFiles.append(contentsOf: newFiles)
         archiveURL = nil
         archiveContents = ""
+        archivePassword = ""
         statusMessage = "Added \(newFiles.count) item(s). Choose Create to continue."
     }
 
@@ -303,6 +348,7 @@ struct ContentView: View {
         archiveURL = url
         archiveContents = ""
         selectedFiles = []
+        archivePassword = ""
         listArchive()
     }
 
@@ -328,13 +374,16 @@ struct ContentView: View {
             archiveURL = outputURL
             archiveContents = ""
             statusMessage = output.isEmpty ? "Created \(outputURL.path)" : output
-            clearPassword()
+            clearCreatePassword()
         }
     }
 
     private func listArchive() {
         guard let archiveURL else { return }
-        runOperation("Reading \(archiveURL.lastPathComponent)…", arguments: ["l", "-slt", archiveURL.path]) { output in
+        var arguments = ["l", "-slt"]
+        arguments.append(contentsOf: passwordArguments)
+        arguments.append(archiveURL.path)
+        runOperation("Reading \(archiveURL.lastPathComponent)…", arguments: arguments) { output in
             archiveContents = output.isEmpty ? "The archive contains no entries." : output
             statusMessage = "Archive contents loaded."
         }
@@ -348,19 +397,29 @@ struct ContentView: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        runOperation("Extracting to \(destination.path)…", arguments: ["x", archive.path, "-o\(destination.path)", "-y"]) { output in
+        var arguments = ["x"]
+        arguments.append(contentsOf: passwordArguments)
+        arguments.append(contentsOf: [archive.path, "-o\(destination.path)", "-y"])
+        runOperation("Extracting to \(destination.path)…", arguments: arguments) { output in
             statusMessage = output.isEmpty ? "Extraction finished in \(destination.path)" : output
         }
     }
 
     private func testArchive() {
         guard let archiveURL else { return }
-        runOperation("Testing \(archiveURL.lastPathComponent)…", arguments: ["t", archiveURL.path]) { output in
+        var arguments = ["t"]
+        arguments.append(contentsOf: passwordArguments)
+        arguments.append(archiveURL.path)
+        runOperation("Testing \(archiveURL.lastPathComponent)…", arguments: arguments) { output in
             statusMessage = output.isEmpty ? "Archive test passed." : output
         }
     }
 
-    private func clearPassword() {
+    private var passwordArguments: [String] {
+        archivePassword.isEmpty ? [] : ["-p\(archivePassword)"]
+    }
+
+    private func clearCreatePassword() {
         archivePassword = ""
         confirmPassword = ""
         encryptFileNames = false
@@ -381,7 +440,6 @@ struct ContentView: View {
             } catch {
                 errorMessage = error.localizedDescription
                 statusMessage = "Operation failed. See the error message."
-                clearPassword()
             }
             isRunning = false
         }
