@@ -27,6 +27,17 @@ struct ContentView: View {
             }
             Divider()
             statusBar
+                // A second sheet must hang off a different view than the first.
+                .sheet(item: $model.extractRequest) { request in
+                    ExtractView(
+                        request: request,
+                        onExtract: { final in
+                            model.extractRequest = nil
+                            Task { @MainActor in model.startExtract(final) }
+                        },
+                        onCancel: { model.extractRequest = nil }
+                    )
+                }
         }
         .frame(minWidth: 560, minHeight: 420)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -131,6 +142,15 @@ struct ContentView: View {
                 .disabled(!model.hasArchive)
             Button("Test Archive", systemImage: "checkmark.shield") { model.testArchive() }
                 .disabled(!model.hasArchive)
+            Button("Archive Properties", systemImage: "info.circle") { model.showProperties() }
+                .disabled(!model.hasArchive)
+            Button("Calculate Checksums…", systemImage: "number") {
+                if let url = model.archiveURL { ToolWindows.showChecksums(for: [url]) }
+            }
+            .disabled(!model.hasArchive)
+            Divider()
+            Button("Delete Selected from Archive…", systemImage: "trash") { model.deleteSelected() }
+                .disabled(!model.hasArchive || model.selection.isEmpty)
             Divider()
             Button("Clear Files to Archive", systemImage: "minus") { model.removeAllFiles() }
                 .disabled(model.selectedFiles.isEmpty)

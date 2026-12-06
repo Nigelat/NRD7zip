@@ -49,8 +49,15 @@ jobs:
           for name in AppleSilicon Intel Universal; do
             app="$name/NRD7zip.app"
             plutil -lint "$app/Contents/Info.plist"
-            # Finder right-click > Services > "Add to Archive with NRD7zip…"
-            test "$(plutil -extract NSServices.0.NSMessage raw "$app/Contents/Info.plist")" = addToArchive
+            # Finder right-click items (Services), one per 7-Zip shell menu item
+            for message in openArchive extractFiles extractHere extractToFolders testArchives \
+                           addToArchive addTo7z addToZip compressAndEmail calculateChecksums; do
+              grep -q "<string>${message}</string>" "$app/Contents/Info.plist" || { echo "::error::$name app lacks the $message service"; exit 1; }
+            done
+            test "$(plutil -extract NSServices raw "$app/Contents/Info.plist")" = 10
+            # Archive types for Open With and the extract items
+            plutil -extract CFBundleDocumentTypes.0.LSItemContentTypes raw "$app/Contents/Info.plist"
+            plutil -extract UTImportedTypeDeclarations raw "$app/Contents/Info.plist"
             # About window: build flavour and build time
             test "$(plutil -extract NRDBuildFlavor raw "$app/Contents/Info.plist")" = "$name"
             plutil -extract NRDBuildDate raw "$app/Contents/Info.plist"

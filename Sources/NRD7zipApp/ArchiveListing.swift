@@ -75,6 +75,23 @@ enum ArchiveListing {
         return entries
     }
 
+    /// The archive's own properties (Type, Physical Size, Method, Solid…),
+    /// printed by `7zz l -slt` between the "--" line and the line of dashes.
+    static func properties(_ output: String) -> [(key: String, value: String)] {
+        let lines = output.components(separatedBy: .newlines)
+        guard let start = lines.firstIndex(of: "--") else { return [] }
+        var result: [(key: String, value: String)] = []
+        for line in lines[(start + 1)...] {
+            if line.hasPrefix("----------") { break }
+            guard let range = line.range(of: " = ") else { continue }
+            let key = String(line[..<range.lowerBound])
+            let value = String(line[range.upperBound...])
+            guard !value.isEmpty else { continue }
+            result.append((key: key, value: value))
+        }
+        return result
+    }
+
     /// "2026-12-06 16:18:52.1090531" becomes "2026-12-06 16:18".
     private static func shortDate(_ value: String) -> String {
         guard value.count >= 16 else { return value }

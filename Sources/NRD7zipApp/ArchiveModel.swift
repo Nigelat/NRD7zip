@@ -24,21 +24,27 @@ final class ArchiveModel: ObservableObject {
     @Published var selectedFiles: [URL] = []
 
     // The open archive.
-    @Published private(set) var archiveURL: URL?
-    @Published private(set) var entries: [ArchiveEntry] = []
+    @Published var archiveURL: URL?
+    @Published var entries: [ArchiveEntry] = []
     @Published var selection = Set<ArchiveEntry.ID>()
-    @Published private(set) var isEncrypted = false
+    @Published var isEncrypted = false
 
     // Activity.
-    @Published private(set) var busyMessage: String?
+    @Published var busyMessage: String?
     /// Percentage of the running operation, when 7-Zip reports one.
-    @Published private(set) var progress: Int?
+    @Published var progress: Int?
     @Published var addRequest: AddRequest?
-    @Published private(set) var log = AppInfo.summary + "\n\nChoose files to create an archive, or open an existing archive."
+    @Published var log = AppInfo.summary + "\n\nChoose files to create an archive, or open an existing archive."
 
     /// Password for the open archive. Kept in memory only.
-    private var archivePassword: String?
+    var archivePassword: String?
     private var currentTask: Task<Void, Never>?
+    /// Operations that arrived from Finder while another one was running.
+    private var pendingJobs: [() -> Void] = []
+    /// What the Extract window is showing, or nil when it is closed.
+    @Published var extractRequest: ExtractRequest?
+    /// The archive-level lines of the last listing (type, size, method…).
+    @Published var archiveProperties: [(key: String, value: String)] = []
 
     var isBusy: Bool { busyMessage != nil }
     var hasArchive: Bool { archiveURL != nil }
@@ -133,33 +139,13 @@ final class ArchiveModel: ObservableObject {
         }
     }
 
-    /// Extracts the selected entries, or everything when nothing is selected.
+    /// Opens the Extract window for the selected entries, or everything when
+    /// nothing is selected.
     func extract(onlySelection: Bool) {
         guard let url = archiveURL else { return }
         let paths = onlySelection ? selectedPaths() : []
         if onlySelection && paths.isEmpty { return }
-
-        perform("Choosing destination…") { model in
-            guard let destination = await MacDialogs.chooseFolder(
-                title: paths.isEmpty
-                    ? "Choose where to extract “\(url.lastPathComponent)”"
-                    : "Choose where to extract \(paths.count) selected item(s)",
-                prompt: "Extract"
-            ) else { return }
-
-            var arguments = ["x", "-y", "-bsp0", "-spd", "-o\(destination.path)", url.path]
-            if !paths.isEmpty {
-                // "--" stops switch parsing so a name starting with "-" is a name,
-                // and -spd above turns off wildcard matching for names like "a*.txt".
-                arguments.append("--")
-                arguments.append(contentsOf: paths)
-            }
-            model.busyMessage = "Extracting to \(destination.path)…"
-            let output = try await model.runWithPassword(arguments, archive: url, askFirst: model.isEncrypted)
-            model.log = "Extracted \(paths.isEmpty ? "all items" : "\(paths.count) item(s)") to \(destination.path)\n\n"
-                + model.summary(of: output)
-            NSWorkspace.shared.activateFileViewerSelecting([destination])
-        }
+        showExtractWindow(for: [url], paths: paths, fromOpenArchive: true)
     }
 
     func testArchive() {
@@ -173,9 +159,9 @@ final class ArchiveModel: ObservableObject {
     }
 
     /// Creates the archive with the settings chosen in the "Add to Archive" window.
-    func createArchive(with options: ArchiveOptions, items: [URL]) {
+    func createArchive(with options: ArchiveOptions, items: [URL], remember: Bool = true, then after: AfterCreate = .open) {
         guard !items.isEmpty else { return }
-        options.save()
+        if remember { options.save() }
         let output = options.outputURL(defaultFolder: items[0].deletingLastPathComponent())
         let arguments = options.arguments(output: output, items: items)
         let password = options.usesPassword ? options.password : nil
@@ -183,7 +169,7 @@ final class ArchiveModel: ObservableObject {
         let existedBefore = fileManager.fileExists(atPath: output.path)
             || fileManager.fileExists(atPath: output.path + ".001")
 
-        perform("Creating \(output.lastPathComponent)…") { model in
+        performQueued("Creating \(output.lastPathComponent)…") { model in
             var isFolder: ObjCBool = false
             let folder = output.deletingLastPathComponent()
             guard fileManager.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
@@ -208,6 +194,11 @@ final class ArchiveModel: ObservableObject {
             }
 
             model.selectedFiles = []
+            if case .email = after {
+                model.log = "Created \(output.lastPathComponent) for email.\n\n" + model.summary(of: result)
+                MacDialogs.composeEmail(attaching: output)
+                return
+            }
             let opened = options.firstVolumeURL(for: output)
             model.archiveURL = opened
             model.archivePassword = password
@@ -219,6 +210,14 @@ final class ArchiveModel: ObservableObject {
             model.log = message + "\n\n" + model.summary(of: result) + "\n\n" + model.log
             NSWorkspace.shared.activateFileViewerSelecting([opened])
         }
+    }
+
+    /// What happens once an archive has been created.
+    enum AfterCreate {
+        /// Open it in the window and select it in Finder.
+        case open
+        /// Attach it to a new email (Windows 7-Zip's "Compress and email").
+        case email
     }
 
     enum CreateError: LocalizedError {
@@ -252,15 +251,17 @@ final class ArchiveModel: ObservableObject {
 
     /// Runs one operation at a time. The busy state is set here and always
     /// cleared by `defer`, whatever the operation does.
-    private func perform(_ message: String, _ operation: @escaping @MainActor (ArchiveModel) async throws -> Void) {
+    func perform(_ message: String, _ operation: @escaping @MainActor (ArchiveModel) async throws -> Void) {
         guard currentTask == nil else { return }
         busyMessage = message
+        progress = nil
         currentTask = Task { [weak self] in
             guard let self else { return }
             defer {
                 self.busyMessage = nil
                 self.progress = nil
                 self.currentTask = nil
+                self.startNextPendingJob()
             }
             do {
                 try await operation(self)
@@ -275,12 +276,32 @@ final class ArchiveModel: ObservableObject {
         }
     }
 
+    /// Like `perform`, but when another operation is running the new one waits
+    /// its turn instead of being dropped. Used for requests from Finder, which
+    /// can arrive at any time (for example several right-clicks in a row).
+    func performQueued(_ message: String, _ operation: @escaping @MainActor (ArchiveModel) async throws -> Void) {
+        guard currentTask != nil else {
+            perform(message, operation)
+            return
+        }
+        pendingJobs.append { [weak self] in self?.performQueued(message, operation) }
+        AppInfo.log("Queued: \(message) (\(pendingJobs.count) waiting)")
+    }
+
+    private func startNextPendingJob() {
+        guard !pendingJobs.isEmpty else { return }
+        let job = pendingJobs.removeFirst()
+        // Next main-loop turn, after this task has fully finished.
+        DispatchQueue.main.async { job() }
+    }
+
     /// Lists the archive, asking for a password when 7-Zip needs one and asking
     /// again after a wrong one. Cancelling the prompt throws `cancelled`.
-    private func loadContents(of url: URL) async throws {
+    func loadContents(of url: URL) async throws {
         busyMessage = "Reading \(url.lastPathComponent)…"
         let output = try await runWithPassword(["l", "-slt", url.path], archive: url, askFirst: false)
         let listed = ArchiveListing.parse(output)
+        archiveProperties = ArchiveListing.properties(output)
         entries = listed
         selection = []
         isEncrypted = archivePassword != nil || listed.contains(where: \.isEncrypted)
@@ -296,7 +317,7 @@ final class ArchiveModel: ObservableObject {
     ///   encrypted and no password has been entered yet.
     /// * On "password required" or "wrong password", prompt and retry.
     /// * Cancelling the prompt throws `cancelled`.
-    private func runWithPassword(_ arguments: [String], archive: URL, askFirst: Bool) async throws -> String {
+    func runWithPassword(_ arguments: [String], archive: URL, askFirst: Bool) async throws -> String {
         let name = archive.lastPathComponent
         let workingMessage = busyMessage
 
@@ -329,17 +350,18 @@ final class ArchiveModel: ObservableObject {
         archivePassword = password
     }
 
-    private func closeArchive() {
+    func closeArchive() {
         archiveURL = nil
         entries = []
         selection = []
         isEncrypted = false
         archivePassword = nil
+        archiveProperties = []
     }
 
     /// Paths of the selected entries, dropping items already covered by a
     /// selected parent folder (7-Zip extracts a folder's contents with it).
-    private func selectedPaths() -> [String] {
+    func selectedPaths() -> [String] {
         let chosen = entries.filter { selection.contains($0.id) }
         let folders = chosen.filter(\.isFolder).map { $0.path + "/" }
         return chosen
@@ -347,7 +369,7 @@ final class ArchiveModel: ObservableObject {
             .map(\.path)
     }
 
-    private func summary(of output: String) -> String {
+    func summary(of output: String) -> String {
         output
             .split(whereSeparator: \.isNewline)
             .map(String.init)

@@ -3,7 +3,7 @@ import AppKit
 /// Identifies the running build so a tester can tell which version is open.
 enum AppInfo {
     /// Bump when making a build someone needs to recognise.
-    static let fallbackVersion = "0.5.0"
+    static let fallbackVersion = "0.6.0"
 
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? fallbackVersion
