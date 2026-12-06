@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "NRD7zip", targets: ["NRD7zipApp"])
     ],
     targets: [
-        .executableTarget(name: "NRD7zipApp")
+        .executableTarget(name: "NRD7zipApp"),
+        .testTarget(name: "NRD7zipAppTests", dependencies: ["NRD7zipApp"])
     ]
 )

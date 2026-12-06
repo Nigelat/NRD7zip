@@ -1,0 +1,98 @@
+name: Build and test (macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Build the branch's own commit, so the app's build ID matches git.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Cache 7-Zip engine
+        id: engine-cache
+        uses: actions/cache@v5
+        with:
+          path: build/engine
+          key: 7zz-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-7zip-macos.sh') }}
+
+      - name: Build 7-Zip engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: ./scripts/build-7zip-macos.sh
+
+      - name: Build app
+        run: swift build
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build app (Xcode)
+        run: xcodebuild -scheme NRD7zip -destination 'platform=macOS' build
+
+      - name: Package NRD7zip.app (Apple Silicon, Intel, Universal)
+        run: |
+          ./scripts/make-app.sh
+          cd build/apps
+          for name in AppleSilicon Intel Universal; do
+            app="$name/NRD7zip.app"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --verify --verbose "$app"
+            echo "$name app: $(lipo -archs "$app/Contents/MacOS/NRD7zip"); engine: $(lipo -archs "$app/Contents/Resources/7zz")"
+            otool -l "$app/Contents/MacOS/NRD7zip" | grep -A3 LC_BUILD_VERSION | grep minos
+            ditto -c -k --keepParent "$app" "NRD7zip-$name.zip"
+          done
+          # Each engine must actually run on this (Apple Silicon) runner; Intel via Rosetta.
+          AppleSilicon/NRD7zip.app/Contents/Resources/7zz i | head -3
+          Universal/NRD7zip.app/Contents/Resources/7zz i | head -3
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then Intel/NRD7zip.app/Contents/Resources/7zz i | head -3; fi
+
+      - name: Launch each app and check it finishes starting
+        run: |
+          for name in Universal AppleSilicon Intel; do
+            if [[ "$name" == "Intel" ]] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+              echo "Skipping Intel launch: Rosetta is not installed on this runner"; continue
+            fi
+            rm -f ~/Library/Logs/NRD7zip.log
+            open "build/apps/$name/NRD7zip.app"
+            ok=""
+            for i in $(seq 1 30); do
+              if grep -q "Did finish launching" ~/Library/Logs/NRD7zip.log 2>/dev/null; then ok=1; break; fi
+              sleep 1
+            done
+            sleep 2
+            echo "--- $name launch log ---"; cat ~/Library/Logs/NRD7zip.log 2>/dev/null || echo "(no log written)"
+            pkill -x NRD7zip || true
+            sleep 2
+            if [[ -z "$ok" ]]; then echo "::error::$name app did not finish launching"; exit 1; fi
+          done
+
+      - name: Upload Apple Silicon app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-AppleSilicon
+          path: build/apps/NRD7zip-AppleSilicon.zip
+
+      - name: Upload Intel app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-Intel
+          path: build/apps/NRD7zip-Intel.zip
+
+      - name: Upload Universal app
+        uses: actions/upload-artifact@v5
+        with:
+          name: NRD7zip-Universal
+          path: build/apps/NRD7zip-Universal.zip
